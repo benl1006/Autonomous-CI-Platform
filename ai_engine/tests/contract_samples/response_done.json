@@ -1,0 +1,20 @@
+{
+  "wfid": 7,
+  "pullRequest": {
+    "repoName": "repo",
+    "repoFullName": "owner",
+    "number": 7,
+    "action": "opened",
+    "branch": "feat",
+    "title": "t",
+    "body": "b",
+    "headsha": "abc1234",
+    "basesha": "def5678",
+    "merged": false,
+    "url": "http://x/comments"
+  },
+  "testCmd": [],
+  "tests": [],
+  "done": true,
+  "summary": "{\"body\": \"### Automated test generation\\n\\nGenerated tests passed on PR #7.\"}"
+}

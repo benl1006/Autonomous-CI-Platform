@@ -1,0 +1,33 @@
+{
+  "wfid": 7,
+  "pullRequest": {
+    "repoName": "repo",
+    "repoFullName": "owner",
+    "number": 7,
+    "action": "opened",
+    "branch": "feat",
+    "title": "t",
+    "body": "b",
+    "headsha": "abc1234",
+    "basesha": "def5678",
+    "merged": false,
+    "url": "http://x/comments"
+  },
+  "changedFiles": [
+    {
+      "path": "a.py",
+      "contents": "cHJpbnQoMSk="
+    }
+  ],
+  "testResults": {
+    "stdout": "",
+    "stderr": "",
+    "startTime": "0001-01-01T00:00:00Z",
+    "endTime": "0001-01-01T00:00:00Z",
+    "errors": "",
+    "status": "",
+    "oomKilled": false,
+    "exitCode": 0
+  },
+  "error": ""
+}

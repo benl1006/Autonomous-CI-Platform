@@ -1,0 +1,28 @@
+{
+  "wfid": 7,
+  "pullRequest": {
+    "repoName": "repo",
+    "repoFullName": "owner",
+    "number": 7,
+    "action": "opened",
+    "branch": "feat",
+    "title": "t",
+    "body": "b",
+    "headsha": "abc1234",
+    "basesha": "def5678",
+    "merged": false,
+    "url": "http://x/comments"
+  },
+  "testCmd": [
+    "pytest",
+    "tests/generated/test_pr.py"
+  ],
+  "tests": [
+    {
+      "path": "tests/generated/test_pr.py",
+      "contents": "ZGVmIHRlc3RfcHIoKToKICAgIGFzc2VydCBUcnVlCg=="
+    }
+  ],
+  "done": false,
+  "summary": ""
+}

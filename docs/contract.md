@@ -64,6 +64,10 @@ The generated test's path must be a new file with a source extension inside a
 directory that already exists in the repository (`tests/generated/` is preferred
 when present), because `InsertTests` cannot create directories.
 
+Example payloads shared by both sides live in
+`ai_engine/tests/contract_samples/*.json`; the Python tests verify the AI engine
+parses and produces exactly these.
+
 ---
 
 ## 2. AI Engine → Orchestrator (callback)
