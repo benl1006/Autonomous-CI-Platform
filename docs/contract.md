@@ -56,8 +56,13 @@ via `ErrorObject`.
 
 Python clones the PR commit itself to build repository context. The URL is
 `GITHUB_REPOSITORY_URL` (the same variable the orchestrator reads) or, if
-unset, `https://github.com/<repoFullName>/<repoName>.git`. `changedFiles` is
-currently ignored by Python.
+unset, `https://github.com/<repoFullName>/<repoName>.git`. `changedFiles` (minus
+`.git/` entries) only decides which files are read first when the context is
+truncated.
+
+The generated test's path must be a new file with a source extension inside a
+directory that already exists in the repository (`tests/generated/` is preferred
+when present), because `InsertTests` cannot create directories.
 
 ---
 
@@ -118,9 +123,9 @@ gaps are on the orchestrator side:
 - Python reads the GitHub token from `GITHUB_TOKEN` (also accepts the older
   `GITHUB_PAT`) and the repository from `GITHUB_REPOSITORY_URL`, matching the
   orchestrator's variable names.
-- `InsertTests` does not create missing parent directories, so a generated test
-  under `tests/generated/` fails with `ErrNotExist` in repositories without that
-  directory.
+- `InsertTests` does not create missing parent directories, so the AI engine
+  only places tests in directories that already exist (`tests/generated/` when
+  present). An `os.MkdirAll` on the Go side would let it always use `tests/generated/`.
 - The Python service has no way to report a failure (for example Gemini or
   clone errors) to Go: `AIEngineResponse` has no error field, so it only logs
   them and the workflow waits until it is cancelled. Adding an `error` field

@@ -157,9 +157,9 @@ def orchestrator_calls(monkeypatch):
     monkeypatch.setattr(settings, "github_repository_url", "")
     calls = {"generated": [], "responses": []}
 
-    def fake_generate_initial_test(repo_url, head_sha, pull_request, failure_log=""):
+    def fake_generate_initial_test(repo_url, head_sha, pull_request, failure_log="", **kwargs):
         calls["generated"].append(
-            {"repo_url": repo_url, "head_sha": head_sha, "failure_log": failure_log}
+            {"repo_url": repo_url, "head_sha": head_sha, "failure_log": failure_log, **kwargs}
         )
         return {
             "test_name": "tests/generated/test_pr.py",
@@ -280,6 +280,14 @@ def test_requests_are_rejected_when_secret_is_unset(orchestrator_calls, monkeypa
 
     # An empty key lets anyone compute a valid signature, so this must still fail.
     assert post_job("edit", go_request(), secret="").status_code == 401
+
+
+def test_changed_files_inside_dot_git_are_ignored(orchestrator_calls):
+    files = [{"path": ".git/HEAD", "contents": "eA=="}, {"path": "a.py", "contents": "eA=="}]
+
+    post_job("open", go_request(changedFiles=files))
+
+    assert orchestrator_calls["generated"][0]["priority_paths"] == ["a.py"]
 
 
 def test_job_failure_is_logged_and_does_not_crash_the_request(orchestrator_calls, monkeypatch, caplog):

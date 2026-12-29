@@ -192,6 +192,11 @@ def _repository_url(pr: _PullRequest) -> str:
     return ""
 
 
+def _priority_paths(payload: JobRequest) -> list[str]:
+    """Changed files the orchestrator sent, minus its stray .git entries."""
+    return [f.path for f in payload.changed_files or [] if not f.path.startswith(".git/")]
+
+
 async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> None:
     """Generate a test for the PR and send it to the orchestrator to run."""
     from app.services import orchestrator_client
@@ -206,6 +211,7 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
         pr.head_sha,
         pr_dict,
         failure_log=failure_log,
+        priority_paths=_priority_paths(payload),
     )
     await orchestrator_client.send_response(
         payload.wfid,
