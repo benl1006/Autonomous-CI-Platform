@@ -280,7 +280,7 @@ async def get_result(job_id: str) -> AnalyzeResultResponse:
 @app.post("/generate-tests", response_model=GeneratedTestsResponse)
 async def generate_tests_endpoint(payload: GenerateTestsRequest) -> GeneratedTestsResponse:
     """Analyze a failure log and return a fixture package + pytest stub the user can run immediately."""
-    from app.services.test_gen import generate_tests
+    from app.services.fixture_gen import generate_tests
 
     package = generate_tests(
         payload.raw_log,

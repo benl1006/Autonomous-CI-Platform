@@ -24,7 +24,7 @@ pytest = "^8.0.0"
 
 # `app` is imported as a top-level package, so it must be on sys.path for any
 # pytest invocation (single file, IDE test runner, `make test-ai`). testpaths
-# keeps pytest from collecting app/services/test_gen.py as a test module.
+# keeps pytest from collecting app/services/ modules as test modules.
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

@@ -58,7 +58,7 @@ Both services ship from one repository, share one version/release cadence, and a
 | `app/main.py` | FastAPI app — exposes `/job` (receives work from Go), `/analyze`, `/generate-tests`; sanitises and redacts log output before returning it to callers |
 | `app/services/log_analyzer.py` | Parses raw CI log text into structured records (error type, failing test, stack trace, error signature) |
 | `app/services/rag_pipeline.py` | Builds enriched LLM prompts from parsed logs + vector-store context |
-| `app/services/test_gen.py` | Calls an LLM to author diagnostic tests that reproduce a failure |
+| `app/services/fixture_gen.py` | Calls an LLM to author diagnostic tests that reproduce a failure |
 | `app/services/patch_gen.py` | Generates fix suggestions (surfaced in the report; never auto-applied) |
 | `app/services/orchestrator_client.py` | POSTs the completed report back to Go's `/ai-callback` with retry-with-backoff |
 | `app/tasks/workers.py` | Celery task definitions — runs RAG + test authoring asynchronously |

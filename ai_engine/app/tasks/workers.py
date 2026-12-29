@@ -49,7 +49,7 @@ def analyze_and_generate_tests(job_id: str, raw_log: str, source: str = "ci") ->
     Result is stored in the Celery backend so the orchestrator can retrieve it
     via GET /result/{job_id} once the task completes.
     """
-    from app.services.test_gen import generate_tests
+    from app.services.fixture_gen import generate_tests
 
     package = generate_tests(raw_log, source=source)
     return {
