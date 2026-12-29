@@ -22,9 +22,11 @@ class Settings(BaseSettings):
     # Format: redis://host:port/db_index
     redis_url: str = "redis://localhost:6379/0"
 
-    # Gemini API key for Google Gemini — used by the patch generator (Phase 4).
+    # Gemini API key for Google Gemini — used for test and patch generation.
+    # The stable model id; the old "-preview" id is no longer listed by Google.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.1-flash-lite-preview"
+    gemini_model: str = "gemini-3.1-flash-lite"
+
     # GitHub credentials/repository, named after the orchestrator's variables
     # (GITHUB_TOKEN, GITHUB_REPOSITORY_URL) so both services share one .env.
     # GITHUB_PAT is still accepted as the older name for the token.
