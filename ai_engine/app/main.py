@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -72,10 +73,34 @@ class AnalyzeResultResponse(BaseModel):
     result: ParsedLogResponse
 
 
+def _config_problems() -> list[str]:
+    """Settings the orchestrator workflow cannot work without."""
+    problems = []
+    if not settings.ai_engine_secret:
+        problems.append("INTERNAL_SECRET is not set: every orchestrator request will be rejected with 401")
+    if not settings.gemini_api_key:
+        problems.append("GEMINI_API_KEY is not set: test and patch generation will fail")
+    if not settings.github_repository_url:
+        problems.append(
+            "GITHUB_REPOSITORY_URL is not set: the repository URL is derived from each pull request "
+            "(github.com only)"
+        )
+    return problems
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for problem in _config_problems():
+        logger.error("Configuration problem: %s", problem)
+    yield
+
+
 app = FastAPI(
     title="AI Engine",
     description="AI/Data Processing service for the Self-Healing CI/CD Platform",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 

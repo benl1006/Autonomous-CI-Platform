@@ -356,3 +356,15 @@ def test_callback_is_not_retried_after_a_read_timeout(monkeypatch):
 
     assert _send() is False
     assert len(attempts) == 1
+
+
+def test_startup_reports_missing_configuration(monkeypatch):
+    from app.main import _config_problems
+
+    monkeypatch.setattr(settings, "ai_engine_secret", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "github_repository_url", "")
+
+    problems = " ".join(_config_problems())
+
+    assert "INTERNAL_SECRET" in problems and "GEMINI_API_KEY" in problems and "GITHUB_REPOSITORY_URL" in problems
