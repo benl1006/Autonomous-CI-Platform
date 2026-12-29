@@ -17,5 +17,6 @@ EXPOSE 8000
 
 # Default command runs the FastAPI service, honoring AI_ENGINE_PORT so the
 # container's listen port always matches docker-compose's port mapping.
-# The celery-worker service in docker-compose overrides this CMD.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${AI_ENGINE_PORT:-8000} --reload"]
+# No --reload: the source is copied into the image, not bind-mounted, so there is
+# nothing to reload. The celery-worker service in docker-compose overrides this CMD.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${AI_ENGINE_PORT:-8000}"]

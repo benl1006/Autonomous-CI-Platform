@@ -1,0 +1,10 @@
+# Secrets and local state must never be baked into the image
+# (the compose files inject configuration through environment variables).
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
