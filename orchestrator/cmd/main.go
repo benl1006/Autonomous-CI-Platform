@@ -91,14 +91,17 @@ TODO List:
 	- list testing and platform limitations and conditions; close platfrom if conditions are not met
 	- currently seeds rag pipeline on start every time; fine for now, but when persistance is added, must be addressed
 	- implement seeding the rag pipeline 
-
-Wishlist
+	- max patch attempts are not shared
 	- persistance
 		- add docker volumes
 		- workspaces
 		- pushed commits
 		- workflows
 		- log storage
+		- self pushed shas
+	- something about init when persistence is added
+
+Wishlist
 	- multi-service testing
 	- seperate test files/test directory structure
 	- running tests multiple times?
