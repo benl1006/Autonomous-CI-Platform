@@ -280,3 +280,79 @@ def test_requests_are_rejected_when_secret_is_unset(orchestrator_calls, monkeypa
 
     # An empty key lets anyone compute a valid signature, so this must still fail.
     assert post_job("edit", go_request(), secret="").status_code == 401
+
+
+def test_job_failure_is_logged_and_does_not_crash_the_request(orchestrator_calls, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise RuntimeError("clone failed")
+
+    monkeypatch.setattr("app.services.repo_test_gen.generate_initial_test", broken)
+
+    response = post_job("open", go_request())
+
+    assert response.status_code == 200
+    assert orchestrator_calls["responses"] == []
+    assert "the orchestrator was not notified" in caplog.text
+
+
+def _callback_transport(monkeypatch, outcomes):
+    """Make send_response's HTTP calls pop `outcomes` (an Exception to raise or a status code)."""
+    import httpx
+
+    from app.services import orchestrator_client
+
+    monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
+    monkeypatch.setattr(orchestrator_client, "_BACKOFF_SECONDS", 0)
+    attempts = []
+
+    async def fake_post(self, url, *, content, headers):
+        attempts.append(url)
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return httpx.Response(outcome, text="nope")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    return attempts
+
+
+def _send(**kwargs):
+    import asyncio
+
+    from app.services import orchestrator_client
+
+    return asyncio.run(orchestrator_client.send_response(7, GO_PULL_REQUEST, done=True, summary="s"))
+
+
+def test_callback_is_retried_while_the_orchestrator_is_unreachable(monkeypatch):
+    import httpx
+
+    attempts = _callback_transport(monkeypatch, [httpx.ConnectError("down"), httpx.ConnectError("down"), 200])
+
+    assert _send() is True
+    assert len(attempts) == 3
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "expected_attempts"),
+    [
+        ([415], 1),  # Go rejected the body; resending it cannot help
+        ([401], 1),
+        ([503, 503, 503, 503], 4),  # still failing after every attempt
+    ],
+)
+def test_callback_gives_up_without_pointless_retries(monkeypatch, outcomes, expected_attempts):
+    attempts = _callback_transport(monkeypatch, list(outcomes))
+
+    assert _send() is False
+    assert len(attempts) == expected_attempts
+
+
+def test_callback_is_not_retried_after_a_read_timeout(monkeypatch):
+    import httpx
+
+    # The orchestrator may already have queued it; a retry could run the tests twice.
+    attempts = _callback_transport(monkeypatch, [httpx.ReadTimeout("slow")])
+
+    assert _send() is False
+    assert len(attempts) == 1

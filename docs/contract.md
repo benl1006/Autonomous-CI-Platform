@@ -83,10 +83,12 @@ defines them.
 
 **Response:** `200 OK` is returned by the orchestrator after accepting and
 queueing the callback. Other validation failures return a non-`200` response.
-The current Python client logs a non-`200` response but does not retry.
+The Python client retries only when the orchestrator was definitely not reached
+(connection errors, 5xx), with exponential backoff, and never after a read timeout
+(the callback may already be queued, and a repeat would run the tests twice).
 
-**Delivery guarantee:** none — plain HTTP, no broker. The current Python
-caller does not retry failed callbacks.
+**Delivery guarantee:** none beyond the connection-level retries above: plain
+HTTP, no broker, no replay after the AI engine gives up.
 
 ---
 
@@ -119,8 +121,9 @@ gaps are on the orchestrator side:
 - `InsertTests` does not create missing parent directories, so a generated test
   under `tests/generated/` fails with `ErrNotExist` in repositories without that
   directory.
-- The Python service has no way to report a failure (for example Gemini errors)
-  to Go: `AIEngineResponse` has no error field, so such a workflow waits until
-  it is cancelled.
+- The Python service has no way to report a failure (for example Gemini or
+  clone errors) to Go: `AIEngineResponse` has no error field, so it only logs
+  them and the workflow waits until it is cancelled. Adding an `error` field
+  (or agreeing on a convention) is a decision for both sides.
 
 ---

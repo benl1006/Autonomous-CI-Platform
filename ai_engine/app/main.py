@@ -191,8 +191,7 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
     )
 
 
-async def _process_job(job_type: str, payload: JobRequest) -> None:
-    """Background task: handle one orchestrator job and call back with the result."""
+async def _handle_job(job_type: str, payload: JobRequest) -> None:
     from app.services import orchestrator_client
 
     pr = payload.pull_request
@@ -229,6 +228,18 @@ async def _process_job(job_type: str, payload: JobRequest) -> None:
         filter(None, [results.stdout, results.stderr, results.errors])
     )
     await _send_generated_test(payload, failure_log)
+
+
+async def _process_job(job_type: str, payload: JobRequest) -> None:
+    """Background task: handle one orchestrator job and call back with the result.
+
+    The orchestrator has already received its 200, and its response type has no
+    way to carry an error, so failures can only be logged here.
+    """
+    try:
+        await _handle_job(job_type, payload)
+    except Exception:
+        logger.exception("Job %r for wfid=%s failed; the orchestrator was not notified", job_type, payload.wfid)
 
 
 @app.post("/")
