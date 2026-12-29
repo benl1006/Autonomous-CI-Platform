@@ -9,51 +9,45 @@
 
 ## Internal Contract
 
+The full orchestrator ↔ AI engine contract (wire format, job types, retries, known gaps) is in
+[docs/contract.md](docs/contract.md). Example payloads shared by both sides are in
+`ai_engine/tests/contract_samples/`; the Go types are the source of truth.
+
 ### Orchestrator -> AI Engine
-The orchestrator sends an http request to the local port assigned to the AI Engine. See Job-Type headers for more info.
+`POST` to `AI_ENGINE_URL` with the headers `HMAC-Signature-256` (HMAC-SHA256 of the body, signed with
+`INTERNAL_SECRET`) and `Job-Type`, one of:
+- open:         Start a workflow when a pr opens.
+- close:        Pull request has been closed. Merge is unspecified.
+- test_results: Results of the last test run (or `error` if the workflow failed before running).
+- edit:         Update pr information.
+- sync:         Update branch head.
+- init:         Reserved (indexes the sent files; the orchestrator does not send it yet).
 
-#### Headers
-- HMAC-Signature-256: `<sha256 hmac signature>`
-- Accept: application/json
-- Job-Type: `<see below>`
-
-The Job-Type header is one of:
-- open:     Start a workflow when a pr opens.
-- close:    Pull request has been closed. Merge is unspecified.
-- logs:     Return the logs of the last test run.
-- edit:     Update pr information.
-- sync:     Update branch head
-
-#### Data
-The data being sent is contained within a AIEngineRequest struct as a JSON with the following fields:
-```go
-Stdout    string
-Stderr    string
-StartTime time.Time
-EndTime   time.Time
-Errors    string      // Compile or entry command errors
-Status    string      // One of "created", "running", "paused", "restarting", "removing", "exited", or "dead"
-OOMKilled bool        // Killed: out of memory
-ExitCode  int
-```
+The body is a `types.AIEngineRequest` serialized with its lower-camel JSON tags:
+`wfid`, `pullRequest`, `changedFiles`, `testResults`, `error`.
 
 ### AI Engine -> Orchestrator
-The AI Engine sends an http request to the local port assigned to the orchestrator. The AI Engine sends logs or a done signal. The orchestrator listens for the AI Engine on the "http://.../aiengine" route.
+`POST` to `<orchestrator>/aiengine` with `HMAC-Signature-256`. The body is a `types.AIEngineResponse`:
+`wfid`, `pullRequest` (echoed back exactly as received), `testCmd`, `tests` (`[{path, contents}]`,
+contents base64), `done` and `summary`. When `done` is true, `summary` is posted verbatim to GitHub's
+create-comment API, so it must be the JSON object `{"body": "<markdown>"}`.
 
-#### Headers
-- HMAC-Signature-256: `<sha256 hmac signature>`
-- Accept: application/json
+## AI Engine
 
-#### Data
-The data being recieved is a JSON with that can be unmarshalled into a AIEngineResponse struct the following fields:
-```go
-Wfid          int
-PullRequest   PullRequest
-TestName      string
-Tests         []byte      // Tests are ignored if Done.
-Done          bool        // Always accompanied by summary.
-Summary       string
-```
+Each pull request runs a loop: `open` generates a regression test, the orchestrator runs it and sends
+`test_results`, and failures produce the next test (using similar past failures from the vector store as
+context). On the last allowed round (`MAX_TEST_PATCHING_ATTEMPTS`, the same value as the orchestrator's)
+the AI engine sends a failure report with a suggested patch (never applied) instead of another test.
+
+Configuration uses the orchestrator's variable names where they overlap. See `ai_engine/.env.example`:
+`INTERNAL_SECRET`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY_URL`, `MAX_TEST_PATCHING_ATTEMPTS`, plus
+`GEMINI_API_KEY`, `GEMINI_MODEL` and `ALLOW_FIXTURE_WRITES`.
+
+Tests and checks:
+- `cd ai_engine && pytest` runs the Python tests; single files work too.
+- `cd orchestrator && go test ./...` runs the Go tests; `make test` runs both.
+- `make smoke-ai REPO_URL=<git url>` plays the orchestrator against a running ai-service with a real
+  `GEMINI_API_KEY` (see `ai_engine/tools/smoke_check.py`).
 
 ## Configurable Environment Variables
 ```go

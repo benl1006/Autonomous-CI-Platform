@@ -17,6 +17,21 @@ Defines what the AI engine returns to users after parsing CI or user-provided te
 - `parser_version`: parser semantic version
 - `fallback_reason`: non-empty only when fallback parser is used
 
+## Language Coverage
+`parse_log` extracts `error_type`, `failing_test`, `stack_trace_lines` and `error_signature` for these ecosystems.
+Python logs use the original generic path; other logs are routed by the same token rules as `language` above.
+
+| Language | `error_type` | `failing_test` |
+|---|---|---|
+| Python | Exception class | pytest node id (`unknown` when absent) |
+| Node (Jest / Vitest) | JS error class as printed; matcher failures are `AssertionError` | `<file> > <describe> > <test>` (suite failures use the file) |
+| Go | `panic` (`fatal` for `fatal error:`), `TestFailure`, `CompileError` | Test function (subtests as `Test/sub`) |
+| Java (Maven / Gradle / JUnit) | Deepest `Caused by` class (fully qualified), `TestFailure`, `CompileError` | `pkg.Class.method` |
+| Rust (cargo) | `panic`, compiler code (`E0425`), `CompileError`, `TestFailure` | Test path (`tests::test_sub`) |
+
+Compile errors and logs where no test can be identified use `unknown` as the test. Only the first failure in a log is reported
+(Go panics take priority over assertion failures). Mocha/Jasmine have no title support and parse only from stack frames.
+
 ## Redaction Policy
 Before returning any user-visible payload:
 1. Mask absolute file paths to `<path>`.

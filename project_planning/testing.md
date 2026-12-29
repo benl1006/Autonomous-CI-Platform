@@ -25,20 +25,23 @@ Implemented:
 Implemented:
 1. A test fixture creator process exists for parser validation.
 2. This currently creates parser test fixtures (input log + expected parse output), not runtime regression tests for user repositories.
+3. Runtime regression tests for the PR under review are generated separately by `repo_test_gen.py` (Gemini) and sent to the orchestrator; `fixture_gen.py` only backs `/generate-tests`.
 
 Important distinction:
 1. Existing test creator validates parser quality.
-2. It does not yet generate executable repo test files from failures in live runtime flow.
+2. `repo_test_gen.py` generates executable repo test files from failures in the live runtime flow.
 
 ### 2.3 RAG and Patch Components
-Current status:
-1. RAG pipeline is still a planned placeholder.
-2. Patch generation is still a planned placeholder.
-3. Worker chaining is planned, not fully wired end-to-end.
+Current status (updated 2026-12):
+1. The RAG pipeline is implemented and wired into the orchestrator loop (`rag_context.py`): similar past failures go into the
+   test-generation prompt, failures are recorded, and files the orchestrator sends are indexed. Without Postgres it degrades to no history.
+2. Patch generation is implemented (`patch_gen.py`) and used on the last allowed test round: the failure report and a suggested
+   diff are sent as the final PR comment, never applied.
+3. Orchestrator jobs are handled as FastAPI background tasks, not Celery chains; Celery serves `/analyze`.
 
 ### 2.4 Orchestrator Integration Point
-Current status:
-1. Orchestrator pipeline has a TODO location where AI-generated tests can be inserted before build/test execution.
+Current status (updated 2026-12):
+1. Generated tests are inserted by the orchestrator before build/test execution (`run_tests` job), and results come back as `test_results`.
 2. Webhook ingestion and job start flow are already present.
 
 ## 3. Clarified Target Workflow

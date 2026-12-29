@@ -1,5 +1,10 @@
 # Multi-Language Log Parser: Implementation Strategy
 
+> **Status (2026-12):** the Node/Jest/Vitest, Go, Java (Maven/Gradle/JUnit) and Rust extractors from this plan are implemented in
+> `ai_engine/app/services/log_analyzer.py`, with golden fixtures under `ai_engine/tests/services/fixtures/` and tests in
+> `test_log_analyzer_languages.py`. Naming conventions and known limits are in
+> `ai_engine/docs/user_facing_log_response_spec.md`. The phases below are kept as the original plan.
+
 ## 1) Goal
 Build a deterministic log parser that converts raw CI output into a compact, stable failure object that works across multiple ecosystems (Python, Node/TypeScript, Go, Java, Rust).
 

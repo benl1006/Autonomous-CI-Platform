@@ -55,15 +55,19 @@ Both services ship from one repository, share one version/release cadence, and a
 
 | File/Package | Role |
 |---|---|
-| `app/main.py` | FastAPI app — exposes `/job` (receives work from Go), `/analyze`, `/generate-tests`; sanitises and redacts log output before returning it to callers |
-| `app/services/log_analyzer.py` | Parses raw CI log text into structured records (error type, failing test, stack trace, error signature) |
-| `app/services/rag_pipeline.py` | Builds enriched LLM prompts from parsed logs + vector-store context |
-| `app/services/fixture_gen.py` | Calls an LLM to author diagnostic tests that reproduce a failure |
-| `app/services/patch_gen.py` | Generates fix suggestions (surfaced in the report; never auto-applied) |
-| `app/services/orchestrator_client.py` | POSTs the completed report back to Go's `/ai-callback` with retry-with-backoff |
-| `app/tasks/workers.py` | Celery task definitions — runs RAG + test authoring asynchronously |
-| `app/database/vector_store.py` | pgvector query helpers — semantic similarity search over `code_embeddings` |
-| `app/core/config.py` | Pydantic settings — validates all required env vars on startup |
+| `app/main.py` | FastAPI app — `POST /` receives orchestrator jobs (`Job-Type` header, HMAC-verified, acknowledged immediately and handled in the background); also `/analyze`, `/result/{id}`, `/generate-tests`, `/health` |
+| `app/services/log_analyzer.py` | Parses raw CI log text (Python, Node/Jest/Vitest, Go, Java, Rust) into structured records (error type, failing test, stack trace, error signature) |
+| `app/services/log_response.py` | Redacts and labels parsed logs for the user-facing `/analyze` result |
+| `app/services/repo_test_gen.py` | Clones the PR commit and asks Gemini for one regression test (path, run command, code), validating it is safe to insert and retrying once if not |
+| `app/services/rag_pipeline.py` | Embeds an error signature, retrieves similar past incidents and assembles the LLM context window |
+| `app/services/rag_context.py` | Best-effort wrapper around the vector store (retrieve history, record failures, index files); database or model errors degrade to "no history" instead of stalling a workflow |
+| `app/services/patch_gen.py` | Asks Gemini for a unified diff fixing the failure; validated, surfaced as a suggestion in the final-round PR comment, never applied |
+| `app/services/summary.py` | Builds the PR comment text, as the JSON body the orchestrator posts to GitHub |
+| `app/services/fixture_gen.py` | Builds parser fixtures and pytest stubs from a failure log (backs `/generate-tests`; writes to disk only when `ALLOW_FIXTURE_WRITES=true`) |
+| `app/services/orchestrator_client.py` | POSTs `AIEngineResponse` callbacks to Go's `/aiengine`, retrying with backoff only when Go was not reached |
+| `app/tasks/workers.py` | Celery task definitions for `/analyze` and fixture generation; orchestrator jobs run as FastAPI background tasks, not Celery |
+| `app/database/vector_store.py` | pgvector query helpers — similarity search and de-duplicated saves over `code_embeddings` |
+| `app/core/config.py` | Pydantic settings — reads the same variable names as the orchestrator where they overlap; `main.py` logs missing required settings at startup |
 
 ### Database (`migrations/`)
 
@@ -81,48 +85,38 @@ GitHub PR opened/updated
         │
         ▼
 Go Orchestrator (HMAC-verified webhook)
+        │  clones the PR branch and sends `open` with the changed files
+        ▼
+Python FastAPI  POST /  (Job-Type: open)  → 200 immediately, work continues in the background
+        │  clones the PR commit; Gemini writes one regression test
+        │  (prompt: repository context + similar past failures from pgvector)
+        ▼
+Python POST ──► Go /aiengine  { tests, testCmd, done: false }
         │
-        ├─► Clone repo → provision Docker containers
-        │         │
-        │    Linting → Build → Tests
-        │         │
-        │    Tests PASS ──────────────────────────────► Post success to PR
-        │         │
-        │    Tests FAIL
-        │         │
-        ▼         ▼
-Go HTTP POST ──► Python FastAPI /job  (200 OK immediately)
-                        │
-                   Celery worker (async)
-                        │
-                   Log Analysis
-                   (parse stack trace, extract error signature)
-                        │
-                   pgvector similarity search
-                   (find similar historical errors + related source)
-                        │
-                   RAG Pipeline
-                   (build context-enriched LLM prompt)
-                        │
-                   Test Author
-                   (LLM writes diagnostic tests; never touches existing source)
-                        │
-                   Run authored tests → collect results
-                        │
-        Python POST ──► Go /ai-callback  (retry-with-backoff)
-                                │
-                        Go surfaces report
-                        (PR comment / stored artifact)
-                        Human reviews + decides on fix
+        ▼
+Go inserts the test, builds the image and runs it in Docker
+        │
+        ▼
+Go POST ──► Python /  (Job-Type: test_results)
+        │
+        ├─ exit 0 ─► done=true, "tests passed" ─► Go comments on the PR and pushes the generated tests
+        │
+        ├─ failure ─► Gemini writes the next test (history from pgvector) ─► back to the Go /aiengine step
+        │
+        └─ last allowed round (MAX_TEST_PATCHING_ATTEMPTS) ─► done=true with a failure report and a
+           suggested patch (never applied) ─► Go posts it as the PR comment
 ```
 
 ---
 
 ## Communication Contract
 
-- **Go → Python:** `POST /job` with an `AIEngineRequest` JSON body containing `Wfid`, `PullRequest`, stdout/stderr logs, timing, exit code, and OOM flag. An `X-Job-Type` header (`open | close | edit | sync | logs`) tells the AI Engine what kind of event triggered the call.
-- **Python → Go:** `POST /ai-callback` with the workflow ID and a structured `ParsedLogResponse` (error type, failing test, stack trace, language, framework, confidence, root cause, recommended fix). Includes retry-with-backoff because HTTP offers no delivery guarantee if Go restarts.
-- Both legs are HMAC-SHA-256 signed.
+The authoritative description is [docs/contract.md](../docs/contract.md); shared example payloads are in
+`ai_engine/tests/contract_samples/`. The Go types are the source of truth.
+
+- **Go → Python:** `POST /` with a `types.AIEngineRequest` JSON body (lower-camel keys: `wfid`, `pullRequest`, `changedFiles`, `testResults`, `error`). A `Job-Type` header (`open | close | test_results | edit | sync | init`) says what triggered the call.
+- **Python → Go:** `POST /aiengine` with a `types.AIEngineResponse` (`wfid`, `pullRequest` echoed back unchanged, `testCmd`, `tests`, `done`, `summary`). When `done` is true, `summary` is the JSON body `{"body": "<markdown>"}` that Go posts to GitHub. The callback is retried with backoff only when Go could not be reached.
+- Both legs are HMAC-SHA-256 signed with the shared `INTERNAL_SECRET`; the AI engine rejects every request if it is unset.
 
 ---
 
@@ -130,14 +124,18 @@ Go HTTP POST ──► Python FastAPI /job  (200 OK immediately)
 
 - GitHub webhook payloads are verified with HMAC-SHA-256 before any processing.
 - Log text returned to callers is redacted: absolute paths → `<path>`, UUIDs → `<uuid>`, long hex hashes → `<hash>`, timestamps → `<time>`, credential-like key-value pairs → `<secret>`.
-- The AI Engine never writes to or commits application source files.
+- The AI Engine never writes to application source files. The orchestrator pushes the generated tests (not application code) to the PR branch; patch suggestions only ever appear in a PR comment.
+- Requests to the AI Engine are rejected outright when `INTERNAL_SECRET` is unset, since an empty key would make every signature forgeable.
+- The unauthenticated `/generate-tests` endpoint writes fixtures into the source tree only when `ALLOW_FIXTURE_WRITES=true`, and `ai_engine/.dockerignore` keeps `.env` out of the image.
 
 ---
 
 ## Current State & Known Gaps
 
 - `compose.yml` is a work-in-progress placeholder; the full `docker/docker-compose.yml` contains the active service definitions.
-- Report delivery mechanism (PR comment vs. dashboard vs. artifact store) is not yet finalised.
-- No retry logic for failed/hanging workflows — a dropped workflow is currently discarded with no retry.
+- The report is delivered as a PR comment (Go posts the AI engine's `summary`). There is no dashboard or artifact store.
+- The AI Engine cannot report its own failures (Gemini or clone errors) to Go: `AIEngineResponse` has no error field, so such a workflow waits until it is cancelled. The orchestrator also discards a dropped workflow with no retry.
+- Failed-round counts live in the AI Engine's memory, so it assumes a single process; `MAX_TEST_PATCHING_ATTEMPTS` must match the orchestrator's.
+- The orchestrator's `InsertTests` cannot create directories, so tests are only placed in directories that already exist; `commit_push` needs a git author identity inside the container.
 - Docker volumes for workspace and log persistence are not yet implemented.
-- Test infrastructure is built out for the AI Engine (`ai_engine/tests/`); orchestrator tests are listed as a TODO.
+- Go orchestrator tests exist (`go test ./...`) and the AI Engine has its own suite (`cd ai_engine && pytest`), but nothing runs them in CI and there is no automated test spanning both services; `make smoke-ai` is a manual live check.
