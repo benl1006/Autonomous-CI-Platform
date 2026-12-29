@@ -59,6 +59,16 @@ async def save_embedding(
     return row
 
 
+async def embedding_exists(session: AsyncSession, content: str, source_type: str) -> bool:
+    """Whether this exact snippet is already stored (the orchestrator re-seeds on every start)."""
+    stmt = (
+        select(CodeEmbedding.id)
+        .where(CodeEmbedding.source_type == source_type, CodeEmbedding.content_text == content)
+        .limit(1)
+    )
+    return (await session.execute(stmt)).first() is not None
+
+
 async def similarity_search(
     session: AsyncSession,
     query_vector: list[float] | np.ndarray,

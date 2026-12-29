@@ -199,11 +199,12 @@ def _priority_paths(payload: JobRequest) -> list[str]:
 
 async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> None:
     """Generate a test for the PR and send it to the orchestrator to run."""
-    from app.services import orchestrator_client
+    from app.services import orchestrator_client, rag_context
     from app.services.repo_test_gen import generate_initial_test
 
     pr = payload.pull_request
     pr_dict = pr.model_dump(by_alias=True)
+    history = await rag_context.retrieve_history(failure_log)
     # Cloning and the Gemini call are blocking; keep them off the event loop.
     package = await asyncio.to_thread(
         generate_initial_test,
@@ -212,6 +213,7 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
         pr_dict,
         failure_log=failure_log,
         priority_paths=_priority_paths(payload),
+        history=history,
     )
     await orchestrator_client.send_response(
         payload.wfid,
@@ -223,16 +225,22 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
 
 
 async def _handle_job(job_type: str, payload: JobRequest) -> None:
-    from app.services import orchestrator_client
+    from app.services import orchestrator_client, rag_context
 
     pr = payload.pull_request
     pr_dict = pr.model_dump(by_alias=True)
 
     if job_type == "open":
         await _send_generated_test(payload)
+        # Seeding the vector store is slow and optional, so it runs after the callback.
+        await rag_context.index_files(payload.changed_files)
         return
 
-    if job_type in {"edit", "sync", "init"}:
+    if job_type in {"edit", "sync"}:
+        return
+
+    if job_type == "init":
+        await rag_context.index_files(payload.changed_files)
         return
 
     if job_type == "close":
@@ -259,6 +267,8 @@ async def _handle_job(job_type: str, payload: JobRequest) -> None:
         filter(None, [results.stdout, results.stderr, results.errors])
     )
     await _send_generated_test(payload, failure_log)
+    # Recorded last so this failure cannot show up as its own "similar incident".
+    await rag_context.record_failure(failure_log)
 
 
 async def _process_job(job_type: str, payload: JobRequest) -> None:

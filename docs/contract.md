@@ -47,18 +47,18 @@ via `ErrorObject`.
 **Job-Type semantics:**
 | Job-Type | Meaning | AI Engine behavior |
 |---|---|---|
-| `open` | PR opened/reopened | Python generates an initial test and sends a callback with `done=false` |
+| `open` | PR opened/reopened | generates an initial test and sends a callback with `done=false`; afterwards indexes `changedFiles` in the vector store (best effort) |
 | `edit` / `sync` | PR metadata / branch head changed | ack only |
 | `test_results` | test run finished (or the workflow failed before running: `error` set) | no `error` and `exitCode==0` sends `done=true`; otherwise Python generates another test from the logs/error and sends `done=false` |
 | `close` | workflow closed | sends a callback with `done=true` |
-| `init` | permitted by Go configuration | accepted, ack only (Go never sends it yet) |
+| `init` | permitted by Go configuration | indexes `changedFiles` in the vector store (Go never sends it yet) |
 | `seed` | not currently supported | neither side lists this as an accepted job type |
 
 Python clones the PR commit itself to build repository context. The URL is
 `GITHUB_REPOSITORY_URL` (the same variable the orchestrator reads) or, if
 unset, `https://github.com/<repoFullName>/<repoName>.git`. `changedFiles` (minus
 `.git/` entries) only decides which files are read first when the context is
-truncated.
+truncated, and which files get indexed.
 
 The generated test's path must be a new file with a source extension inside a
 directory that already exists in the repository (`tests/generated/` is preferred

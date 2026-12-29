@@ -6,6 +6,7 @@ the vector store, and assembles a structured context window for the LLM.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 
 from sentence_transformers import SentenceTransformer
@@ -41,9 +42,22 @@ def _format_similar_results(results: list[SimilarResult]) -> str:
     return "\n".join(lines)
 
 
+async def retrieve_similar_incidents(
+    parsed_error: ParsedError,
+    session: AsyncSession | None,
+    top_k: int = 5,
+) -> str:
+    """Formatted historical matches for *parsed_error* (``session=None`` means no history)."""
+    if session is None:
+        return _format_similar_results([])
+    # Embedding is CPU-bound (and loads the model on first use); keep it off the event loop.
+    query_vector = await asyncio.to_thread(embed_text, parsed_error["error_signature"])
+    return _format_similar_results(await similarity_search(session, query_vector, top_k=top_k))
+
+
 async def build_context_window(
     parsed_error: ParsedError,
-    session: AsyncSession,
+    session: AsyncSession | None,
     failing_code: str = "",
     top_k: int = 5,
 ) -> str:
@@ -51,15 +65,14 @@ async def build_context_window(
 
     Args:
         parsed_error: Structured output from log_analyzer.parse_log().
-        session:      Active async DB session (injected by FastAPI / Celery task).
+        session:      Active async DB session, or None when the vector store is unavailable.
         failing_code: Source code of the failing file, if available.
         top_k:        Number of similar historical records to retrieve.
 
     Returns:
         A multi-section string ready to be embedded in an LLM prompt.
     """
-    query_vector = embed_text(parsed_error["error_signature"])
-    similar_results = await similarity_search(session, query_vector, top_k=top_k)
+    history = await retrieve_similar_incidents(parsed_error, session, top_k=top_k)
 
     sections: list[str] = []
 
@@ -87,6 +100,6 @@ async def build_context_window(
 
     # -- Historical Similar Incidents -----------------------------------------
     sections.append("\n[Top Similar Historical Incidents]")
-    sections.append(_format_similar_results(similar_results))
+    sections.append(history)
 
     return "\n".join(sections)

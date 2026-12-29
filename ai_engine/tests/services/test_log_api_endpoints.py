@@ -152,10 +152,10 @@ def post_job(job_type, request, secret="test-secret"):
 
 @pytest.fixture
 def orchestrator_calls(monkeypatch):
-    """Fake the Gemini test generator and the callback to Go, recording both."""
+    """Fake everything external (Gemini, git, vector store, the callback to Go), recording the calls."""
     monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
     monkeypatch.setattr(settings, "github_repository_url", "")
-    calls = {"generated": [], "responses": []}
+    calls = {"generated": [], "responses": [], "recorded": [], "indexed": []}
 
     def fake_generate_initial_test(repo_url, head_sha, pull_request, failure_log="", **kwargs):
         calls["generated"].append(
@@ -170,8 +170,20 @@ def orchestrator_calls(monkeypatch):
     async def fake_send_response(wfid, pull_request, done, **kwargs):
         calls["responses"].append({"wfid": wfid, "pull_request": pull_request, "done": done, **kwargs})
 
+    async def fake_retrieve_history(failure_log):
+        return "  [1] type=error_log distance=0.1000\n      AssertionError | old | boom"
+
+    async def fake_record_failure(failure_log):
+        calls["recorded"].append(failure_log)
+
+    async def fake_index_files(files):
+        calls["indexed"].append(files)
+
     monkeypatch.setattr("app.services.repo_test_gen.generate_initial_test", fake_generate_initial_test)
     monkeypatch.setattr("app.services.orchestrator_client.send_response", fake_send_response)
+    monkeypatch.setattr("app.services.rag_context.retrieve_history", fake_retrieve_history)
+    monkeypatch.setattr("app.services.rag_context.record_failure", fake_record_failure)
+    monkeypatch.setattr("app.services.rag_context.index_files", fake_index_files)
     return calls
 
 
@@ -282,12 +294,30 @@ def test_requests_are_rejected_when_secret_is_unset(orchestrator_calls, monkeypa
     assert post_job("edit", go_request(), secret="").status_code == 401
 
 
+def test_open_seeds_the_vector_store_with_the_files_go_sent(orchestrator_calls):
+    files = [{"path": "a.py", "contents": "cHJpbnQoMSk="}]
+
+    post_job("open", go_request(changedFiles=files))
+
+    assert [[f.path for f in indexed] for indexed in orchestrator_calls["indexed"]] == [["a.py"]]
+    assert orchestrator_calls["generated"][0]["priority_paths"] == ["a.py"]
+
+
 def test_changed_files_inside_dot_git_are_ignored(orchestrator_calls):
     files = [{"path": ".git/HEAD", "contents": "eA=="}, {"path": "a.py", "contents": "eA=="}]
 
     post_job("open", go_request(changedFiles=files))
 
     assert orchestrator_calls["generated"][0]["priority_paths"] == ["a.py"]
+
+
+def test_failed_round_uses_history_and_records_the_failure(orchestrator_calls):
+    failing = {"testResults": {**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"}}
+
+    post_job("test_results", go_request(**failing))
+
+    assert "AssertionError | old | boom" in orchestrator_calls["generated"][0]["history"]
+    assert orchestrator_calls["recorded"] == ["AssertionError: boom"]
 
 
 def test_job_failure_is_logged_and_does_not_crash_the_request(orchestrator_calls, monkeypatch, caplog):

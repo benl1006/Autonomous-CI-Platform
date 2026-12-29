@@ -165,11 +165,12 @@ def generate_initial_test(
     failure_log: str = "",
     *,
     priority_paths: Iterable[str] = (),
+    history: str = "",
 ) -> dict[str, str | list[str]]:
     """Ask Gemini for one executable test file and its command.
 
     ``priority_paths`` are the PR's changed files (read first when the context
-    is truncated).
+    is truncated) and ``history`` is retrieved context about similar past failures.
     """
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is required for initial PR test generation")
@@ -205,6 +206,9 @@ Pull request:
 
 Repository context:
 {repo_context}
+
+Similar past incidents (may be empty):
+{history}
 
 Previous test failure (empty for the first test):
 {failure_log}
