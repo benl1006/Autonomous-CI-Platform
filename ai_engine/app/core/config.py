@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     github_pat: str = Field("", validation_alias=AliasChoices("GITHUB_TOKEN", "GITHUB_PAT"))
     github_repository_url: str = Field("", validation_alias="GITHUB_REPOSITORY_URL")
 
+    # POST /generate-tests only writes fixtures into the source tree when this is on.
+    allow_fixture_writes: bool = False
+
     # sentence-transformers model used to create vector embeddings.
     # all-MiniLM-L6-v2 produces 384-dimensional vectors.
     embedding_model: str = "all-MiniLM-L6-v2"

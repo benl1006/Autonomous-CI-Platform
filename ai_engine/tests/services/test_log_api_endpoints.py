@@ -368,3 +368,28 @@ def test_startup_reports_missing_configuration(monkeypatch):
     problems = " ".join(_config_problems())
 
     assert "INTERNAL_SECRET" in problems and "GEMINI_API_KEY" in problems and "GITHUB_REPOSITORY_URL" in problems
+
+
+@pytest.fixture
+def fixtures_root(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.services.fixture_gen._FIXTURES_ROOT", tmp_path)
+    return tmp_path
+
+
+def test_generate_tests_does_not_write_into_the_source_tree_by_default(fixtures_root, monkeypatch):
+    monkeypatch.setattr(settings, "allow_fixture_writes", False)
+
+    response = client.post("/generate-tests", json={"raw_log": "AssertionError: boom", "fixture_name": "demo"})
+
+    assert response.status_code == 200
+    assert response.json()["saved_to_disk"] is False
+    assert list(fixtures_root.iterdir()) == []
+
+
+def test_generate_tests_writes_fixtures_only_when_enabled(fixtures_root, monkeypatch):
+    monkeypatch.setattr(settings, "allow_fixture_writes", True)
+
+    response = client.post("/generate-tests", json={"raw_log": "AssertionError: boom", "fixture_name": "demo"})
+
+    assert response.json()["saved_to_disk"] is True
+    assert (fixtures_root / "demo" / "expected.json").exists()

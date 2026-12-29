@@ -15,6 +15,7 @@ import textwrap
 from pathlib import Path
 from typing import TypedDict
 
+from app.core.config import settings
 from app.services.log_analyzer import ParsedError, parse_log
 
 # Resolved at import time so the path is correct regardless of cwd.
@@ -171,8 +172,9 @@ def generate_tests(
 
     Returns:
         A :class:`GeneratedTestPackage` with fixture content, a pytest stub,
-        and human-readable documentation.  Files are also written under
-        ``tests/services/fixtures/<slug>/`` when the directory does not yet exist.
+        and human-readable documentation.  Files are only written under
+        ``tests/services/fixtures/<slug>/`` when ``ALLOW_FIXTURE_WRITES`` is on
+        and that directory does not exist yet.
     """
     parsed = parse_log(raw_log)
     language, framework, confidence = _infer_language_and_framework(raw_log)
@@ -201,14 +203,16 @@ def generate_tests(
 
     fixture_dir = _FIXTURES_ROOT / fixture_slug
     saved = False
-    try:
-        fixture_dir.mkdir(parents=True, exist_ok=False)
-        (fixture_dir / "input.log").write_text(raw_log, encoding="utf-8")
-        (fixture_dir / "expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
-        (fixture_dir / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-        saved = True
-    except FileExistsError:
-        pass  # fixture already exists; return content without overwriting
+    # Writing into the source tree is a developer workflow, never a default of a network service.
+    if settings.allow_fixture_writes and fixture_slug:
+        try:
+            fixture_dir.mkdir(parents=True, exist_ok=False)
+            (fixture_dir / "input.log").write_text(raw_log, encoding="utf-8")
+            (fixture_dir / "expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
+            (fixture_dir / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+            saved = True
+        except FileExistsError:
+            pass  # fixture already exists; return content without overwriting
 
     return GeneratedTestPackage(
         fixture_slug=fixture_slug,
