@@ -48,9 +48,9 @@ via `ErrorObject`.
 | Job-Type | Meaning | AI Engine behavior |
 |---|---|---|
 | `open` | PR opened/reopened | generates an initial test and sends a callback with `done=false`; afterwards indexes `changedFiles` in the vector store (best effort) |
-| `edit` / `sync` | PR metadata / branch head changed | ack only |
-| `test_results` | test run finished (or the workflow failed before running: `error` set) | no `error` and `exitCode==0` sends `done=true`; otherwise Python generates another test from the logs/error and sends `done=false` |
-| `close` | workflow closed | sends a callback with `done=true` |
+| `edit` / `sync` | PR metadata / branch head changed | ack only (resets the failed-round count, as Go resets `attemptNum`) |
+| `test_results` | test run finished (or the workflow failed before running: `error` set) | no `error` and `exitCode==0`: `done=true` with a "tests passed" summary. Otherwise it generates another test from the logs/error (plus similar past failures from the vector store) and sends `done=false`. On the failed round that reaches `MAX_TEST_PATCHING_ATTEMPTS` (the point where Go would reject another test) it instead sends `done=true` with a report and a suggested patch |
+| `close` | workflow closed | sends a callback with `done=true` (Go drops it: the workflow has already stopped) |
 | `init` | permitted by Go configuration | indexes `changedFiles` in the vector store (Go never sends it yet) |
 | `seed` | not currently supported | neither side lists this as an accepted job type |
 
@@ -84,7 +84,7 @@ defines them.
 | `testCmd` | `[]string` | command used to run generated tests |
 | `tests` | `[]FileDiff` | `{"path", "contents"}` objects, `contents` base64 (Go's `[]byte`); empty when `done` |
 | `done` | bool | if true, no more test-authoring rounds |
-| `summary` | string | required when `done` |
+| `summary` | string | required when `done`. **Must be the JSON body for GitHub's create-comment API**, i.e. `{"body": "<markdown>"}`: `PostSummaryComment` sends it verbatim as the request body |
 
 **Response:** `200 OK` is returned by the orchestrator after accepting and
 queueing the callback. Other validation failures return a non-`200` response.
@@ -130,5 +130,8 @@ gaps are on the orchestrator side:
   clone errors) to Go: `AIEngineResponse` has no error field, so it only logs
   them and the workflow waits until it is cancelled. Adding an `error` field
   (or agreeing on a convention) is a decision for both sides.
+- Go posts `summary` verbatim to GitHub (see section 2); if `PostSummaryComment`
+  ever starts wrapping it itself, the AI engine's `summary.github_comment` must
+  change in the same commit.
 
 ---

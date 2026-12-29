@@ -192,6 +192,12 @@ def _repository_url(pr: _PullRequest) -> str:
     return ""
 
 
+# Failed test rounds per workflow. The orchestrator stops accepting generated tests
+# after MAX_TEST_PATCHING_ATTEMPTS, and resets its own count on open/edit/sync.
+# In-memory, so it assumes a single AI engine process (restarts just reset it).
+_failed_rounds: dict[int, int] = {}
+
+
 def _priority_paths(payload: JobRequest) -> list[str]:
     """Changed files the orchestrator sent, minus its stray .git entries."""
     return [f.path for f in payload.changed_files or [] if not f.path.startswith(".git/")]
@@ -224,19 +230,45 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
     )
 
 
+async def _send_final_summary(payload: JobRequest, failure_log: str, rounds: int) -> None:
+    """Last allowed round: report the failure with a suggested patch instead of another test."""
+    from app.services import orchestrator_client, patch_gen, rag_context, summary
+    from app.services.repo_test_gen import load_repository_context
+
+    pr = payload.pull_request
+    patch = None
+    try:
+        source = await asyncio.to_thread(
+            load_repository_context, _repository_url(pr), pr.head_sha, _priority_paths(payload)
+        )
+        context = await rag_context.build_context(failure_log)
+        patch = await asyncio.to_thread(patch_gen.generate_patch, context, source, failure_log)
+    except Exception:
+        logger.exception("Could not generate a patch suggestion for wfid=%s", payload.wfid)
+    await orchestrator_client.send_response(
+        payload.wfid,
+        pr.model_dump(by_alias=True),
+        done=True,
+        summary=summary.tests_still_failing(pr.number, rounds, failure_log, patch),
+    )
+
+
 async def _handle_job(job_type: str, payload: JobRequest) -> None:
-    from app.services import orchestrator_client, rag_context
+    from app.services import orchestrator_client, rag_context, summary
 
     pr = payload.pull_request
     pr_dict = pr.model_dump(by_alias=True)
+    wfid = payload.wfid
 
     if job_type == "open":
+        _failed_rounds.pop(wfid, None)
         await _send_generated_test(payload)
         # Seeding the vector store is slow and optional, so it runs after the callback.
         await rag_context.index_files(payload.changed_files)
         return
 
     if job_type in {"edit", "sync"}:
+        _failed_rounds.pop(wfid, None)
         return
 
     if job_type == "init":
@@ -244,29 +276,31 @@ async def _handle_job(job_type: str, payload: JobRequest) -> None:
         return
 
     if job_type == "close":
+        _failed_rounds.pop(wfid, None)
         await orchestrator_client.send_response(
-            payload.wfid,
-            pr_dict,
-            done=True,
-            summary=f"Workflow {payload.wfid} closed for PR #{pr.number}.",
+            wfid, pr_dict, done=True, summary=summary.workflow_closed(wfid, pr.number)
         )
         return
 
     # job_type == "test_results"
     results = payload.test_results
     if not payload.error and results.exit_code == 0:
+        _failed_rounds.pop(wfid, None)
         await orchestrator_client.send_response(
-            payload.wfid,
-            pr_dict,
-            done=True,
-            summary=f"All tests passed on PR #{pr.number} (exit 0).",
+            wfid, pr_dict, done=True, summary=summary.tests_passed(pr.number)
         )
         return
 
     failure_log = payload.error or "\n".join(
         filter(None, [results.stdout, results.stderr, results.errors])
     )
-    await _send_generated_test(payload, failure_log)
+    rounds = _failed_rounds.get(wfid, 0) + 1
+    _failed_rounds[wfid] = rounds
+    if rounds >= settings.max_test_patching_attempts:
+        _failed_rounds.pop(wfid, None)
+        await _send_final_summary(payload, failure_log, rounds)
+    else:
+        await _send_generated_test(payload, failure_log)
     # Recorded last so this failure cannot show up as its own "similar incident".
     await rag_context.record_failure(failure_log)
 

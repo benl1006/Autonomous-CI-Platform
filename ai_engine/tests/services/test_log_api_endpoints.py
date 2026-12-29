@@ -155,7 +155,8 @@ def orchestrator_calls(monkeypatch):
     """Fake everything external (Gemini, git, vector store, the callback to Go), recording the calls."""
     monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
     monkeypatch.setattr(settings, "github_repository_url", "")
-    calls = {"generated": [], "responses": [], "recorded": [], "indexed": []}
+    monkeypatch.setattr(settings, "max_test_patching_attempts", 10)
+    calls = {"generated": [], "responses": [], "recorded": [], "indexed": [], "patches": []}
 
     def fake_generate_initial_test(repo_url, head_sha, pull_request, failure_log="", **kwargs):
         calls["generated"].append(
@@ -179,11 +180,22 @@ def orchestrator_calls(monkeypatch):
     async def fake_index_files(files):
         calls["indexed"].append(files)
 
+    async def fake_build_context(failure_log, failing_code=""):
+        return "[Error Summary]"
+
+    def fake_generate_patch(context_window, failing_code, error_logs):
+        calls["patches"].append({"context": context_window, "source": failing_code, "logs": error_logs})
+        return "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-bad\n+good\n"
+
     monkeypatch.setattr("app.services.repo_test_gen.generate_initial_test", fake_generate_initial_test)
+    monkeypatch.setattr("app.services.repo_test_gen.load_repository_context", lambda *a, **k: "SOURCE")
     monkeypatch.setattr("app.services.orchestrator_client.send_response", fake_send_response)
     monkeypatch.setattr("app.services.rag_context.retrieve_history", fake_retrieve_history)
     monkeypatch.setattr("app.services.rag_context.record_failure", fake_record_failure)
     monkeypatch.setattr("app.services.rag_context.index_files", fake_index_files)
+    monkeypatch.setattr("app.services.rag_context.build_context", fake_build_context)
+    monkeypatch.setattr("app.services.patch_gen.generate_patch", fake_generate_patch)
+    monkeypatch.setattr("app.main._failed_rounds", {})
     return calls
 
 
@@ -226,7 +238,8 @@ def test_passing_test_results_finish_the_workflow(orchestrator_calls):
 
     (response,) = orchestrator_calls["responses"]
     assert response["done"] is True
-    assert response["summary"]
+    # Go posts `summary` verbatim as the body of GitHub's create-comment request.
+    assert "passed on PR #7" in json.loads(response["summary"])["body"]
     assert orchestrator_calls["generated"] == []
 
 
@@ -318,6 +331,48 @@ def test_failed_round_uses_history_and_records_the_failure(orchestrator_calls):
 
     assert "AssertionError | old | boom" in orchestrator_calls["generated"][0]["history"]
     assert orchestrator_calls["recorded"] == ["AssertionError: boom"]
+
+
+def test_last_allowed_round_sends_a_summary_with_a_suggested_patch(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "max_test_patching_attempts", 2)
+    failing = go_request(testResults={**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"})
+
+    post_job("test_results", failing)  # round 1: another test
+    post_job("test_results", failing)  # round 2 == limit: Go would reject a third test
+
+    first, final = orchestrator_calls["responses"]
+    assert first["done"] is False
+    assert final["done"] is True and "tests" not in final
+    body = json.loads(final["summary"])["body"]
+    assert "after 2 rounds" in body and "+good" in body and "```diff" in body
+    assert orchestrator_calls["patches"][0]["source"] == "SOURCE"
+    assert len(orchestrator_calls["generated"]) == 1
+
+
+def test_round_counter_restarts_when_go_restarts_the_workflow(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "max_test_patching_attempts", 2)
+    failing = go_request(testResults={**GO_TEST_RESULTS, "exitCode": 1, "stderr": "boom"})
+
+    post_job("test_results", failing)
+    post_job("sync", go_request())  # Go resets its attempt count on sync
+    post_job("test_results", failing)
+
+    assert [r["done"] for r in orchestrator_calls["responses"]] == [False, False]
+
+
+def test_final_summary_still_sent_when_patch_generation_fails(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "max_test_patching_attempts", 1)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("Gemini returned an invalid patch")
+
+    monkeypatch.setattr("app.services.patch_gen.generate_patch", broken)
+
+    post_job("test_results", go_request(error="Failed to insert tests"))
+
+    (final,) = orchestrator_calls["responses"]
+    assert final["done"] is True
+    assert "No patch suggestion could be generated" in json.loads(final["summary"])["body"]
 
 
 def test_job_failure_is_logged_and_does_not_crash_the_request(orchestrator_calls, monkeypatch, caplog):

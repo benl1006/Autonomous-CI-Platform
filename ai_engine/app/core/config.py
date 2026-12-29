@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     github_pat: str = Field("", validation_alias=AliasChoices("GITHUB_TOKEN", "GITHUB_PAT"))
     github_repository_url: str = Field("", validation_alias="GITHUB_REPOSITORY_URL")
 
+    # Same variable (and default) as the orchestrator. The orchestrator stops
+    # accepting generated tests after this many rounds, so the final round is
+    # when the AI engine must send its summary instead of another test.
+    max_test_patching_attempts: int = Field(10, validation_alias="MAX_TEST_PATCHING_ATTEMPTS")
+
     # POST /generate-tests only writes fixtures into the source tree when this is on.
     allow_fixture_writes: bool = False
 
