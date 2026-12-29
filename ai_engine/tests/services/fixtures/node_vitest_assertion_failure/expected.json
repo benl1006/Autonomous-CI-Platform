@@ -1,0 +1,9 @@
+{
+  "error_type": "AssertionError",
+  "failing_test": "src/sum.test.ts > sum > adds negative numbers",
+  "stack_trace_lines": [
+    "AssertionError: expected 3 to be -3 // Object.is equality",
+    "❯ src/sum.test.ts:8:27"
+  ],
+  "error_signature": "AssertionError | src/sum.test.ts > sum > adds negative numbers | expected 3 to be -3 // Object.is equality"
+}

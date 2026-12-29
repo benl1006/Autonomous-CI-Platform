@@ -1,0 +1,19 @@
+> api-server@2.3.0 start
+> node src/index.js
+
+/app/src/index.js:14
+  const port = parseInt(config.port, 10);
+                        ^
+
+ReferenceError: config is not defined
+    at Object.<anonymous> (/app/src/index.js:14:25)
+    at Module._compile (node:internal/modules/cjs/loader:1256:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:1310:10)
+    at Module.load (node:internal/modules/cjs/loader:1119:32)
+    at Module._load (node:internal/modules/cjs/loader:960:12)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:81:12)
+    at node:internal/main/run_main_module:23:47
+
+Node.js v18.19.0
+npm ERR! code ELIFECYCLE
+npm ERR! errno 1

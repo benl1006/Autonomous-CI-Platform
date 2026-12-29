@@ -1,0 +1,8 @@
+{
+  "name": "rust_cargo_test_panic",
+  "source": "ci",
+  "language": "rust",
+  "framework": "cargo test",
+  "expected_confidence_band": "high",
+  "notes": "cargo test assertion_eq panic (Rust >= 1.73 layout) with left/right values."
+}

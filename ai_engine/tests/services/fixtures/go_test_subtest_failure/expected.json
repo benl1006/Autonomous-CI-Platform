@@ -1,0 +1,9 @@
+{
+  "error_type": "TestFailure",
+  "failing_test": "TestAdd/negative_numbers",
+  "stack_trace_lines": [
+    "--- FAIL: TestAdd/negative_numbers (0.00s)",
+    "calc_test.go:21: Add(-2, -3) = -6; want -5"
+  ],
+  "error_signature": "TestFailure | TestAdd/negative_numbers | Add(-2, -3) = -6; want -5"
+}

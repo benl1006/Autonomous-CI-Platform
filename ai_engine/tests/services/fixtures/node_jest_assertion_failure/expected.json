@@ -1,0 +1,14 @@
+{
+  "error_type": "AssertionError",
+  "failing_test": "src/sum.test.js > sum > adds negative numbers",
+  "stack_trace_lines": [
+    "expect(received).toBe(expected) // Object.is equality",
+    "Expected: -3",
+    "Received: 3",
+    "at Object.<anonymous> (src/sum.test.js:8:25)",
+    "at Promise.then.completed (node_modules/jest-circus/build/utils.js:298:28)",
+    "at new Promise (<anonymous>)",
+    "at callAsyncCircusFn (node_modules/jest-circus/build/utils.js:231:10)"
+  ],
+  "error_signature": "AssertionError | src/sum.test.js > sum > adds negative numbers | expect(received).toBe(expected) // Object.is equality; Expected: -3; Received: 3"
+}

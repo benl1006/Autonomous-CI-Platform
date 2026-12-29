@@ -1,0 +1,6 @@
+go: downloading github.com/stretchr/testify v1.9.0
+# example.com/calc
+./calc.go:12:9: undefined: total
+./calc.go:15:21: cannot use "10" (untyped string constant) as int value in argument to Add
+FAIL	example.com/calc [build failed]
+FAIL

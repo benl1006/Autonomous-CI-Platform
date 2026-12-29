@@ -1,0 +1,32 @@
+2024-06-11T09:14:02.1182345Z > calc-app@1.0.0 test
+2024-06-11T09:14:02.1183011Z > jest --ci
+2024-06-11T09:14:02.1183400Z 
+2024-06-11T09:14:04.9021133Z FAIL src/sum.test.js
+2024-06-11T09:14:04.9022012Z   sum
+2024-06-11T09:14:04.9022310Z     ✓ adds positive numbers (2 ms)
+2024-06-11T09:14:04.9022871Z     ✕ adds negative numbers (3 ms)
+2024-06-11T09:14:04.9023100Z 
+2024-06-11T09:14:04.9023544Z   ● sum › adds negative numbers
+2024-06-11T09:14:04.9023901Z 
+2024-06-11T09:14:04.9024322Z     expect(received).toBe(expected) // Object.is equality
+2024-06-11T09:14:04.9024650Z 
+2024-06-11T09:14:04.9025011Z     Expected: -3
+2024-06-11T09:14:04.9025333Z     Received: 3
+2024-06-11T09:14:04.9025602Z 
+2024-06-11T09:14:04.9026001Z        6 |
+2024-06-11T09:14:04.9026422Z        7 | test('adds negative numbers', () => {
+2024-06-11T09:14:04.9026871Z     >  8 |   expect(sum(-1, -2)).toBe(-3);
+2024-06-11T09:14:04.9027234Z          |                       ^
+2024-06-11T09:14:04.9027611Z        9 | });
+2024-06-11T09:14:04.9027950Z 
+2024-06-11T09:14:04.9028333Z       at Object.<anonymous> (src/sum.test.js:8:25)
+2024-06-11T09:14:04.9028790Z       at Promise.then.completed (node_modules/jest-circus/build/utils.js:298:28)
+2024-06-11T09:14:04.9029122Z       at new Promise (<anonymous>)
+2024-06-11T09:14:04.9029544Z       at callAsyncCircusFn (node_modules/jest-circus/build/utils.js:231:10)
+2024-06-11T09:14:04.9029900Z 
+2024-06-11T09:14:04.9030300Z Test Suites: 1 failed, 1 total
+2024-06-11T09:14:04.9030612Z Tests:       1 failed, 1 passed, 2 total
+2024-06-11T09:14:04.9030955Z Snapshots:   0 total
+2024-06-11T09:14:04.9031300Z Time:        1.204 s
+2024-06-11T09:14:04.9031622Z Ran all test suites.
+2024-06-11T09:14:05.0112233Z npm ERR! Test failed.  See above for more details.

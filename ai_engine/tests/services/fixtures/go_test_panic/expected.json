@@ -1,0 +1,24 @@
+{
+  "error_type": "panic",
+  "failing_test": "TestDivide",
+  "stack_trace_lines": [
+    "panic: runtime error: integer divide by zero [recovered]",
+    "panic: runtime error: integer divide by zero",
+    "goroutine 6 [running]:",
+    "testing.tRunner.func1.2({0x1004e5a60, 0x1005a1ba0})",
+    "/usr/local/go/src/testing/testing.go:1631 +0x24a",
+    "testing.tRunner.func1()",
+    "/usr/local/go/src/testing/testing.go:1634 +0x377",
+    "panic({0x1004e5a60?, 0x1005a1ba0?})",
+    "/usr/local/go/src/runtime/panic.go:770 +0x132",
+    "example.com/calc.Divide(...)",
+    "/home/runner/work/calc/calc/calc.go:9",
+    "example.com/calc.TestDivide(0x0?)",
+    "/home/runner/work/calc/calc/calc_test.go:14 +0x1c",
+    "testing.tRunner(0xc000007a00, 0x1004e6b00)",
+    "/usr/local/go/src/testing/testing.go:1689 +0xfb",
+    "created by testing.(*T).Run in goroutine 1",
+    "/usr/local/go/src/testing/testing.go:1742 +0x390"
+  ],
+  "error_signature": "panic | TestDivide | runtime error: integer divide by zero"
+}

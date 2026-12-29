@@ -1,0 +1,8 @@
+{
+  "name": "node_runtime_reference_error",
+  "source": "ci",
+  "language": "node",
+  "framework": "node",
+  "expected_confidence_band": "medium",
+  "notes": "Raw Node crash outside a test runner: no test title, error class from the stack header."
+}

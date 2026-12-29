@@ -1,0 +1,8 @@
+{
+  "name": "go_build_failure",
+  "source": "ci",
+  "language": "go",
+  "framework": "go test",
+  "expected_confidence_band": "high",
+  "notes": "Go compile errors reported as '[build failed]'; no test identified."
+}

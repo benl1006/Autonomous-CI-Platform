@@ -1,0 +1,11 @@
+{
+  "error_type": "panic",
+  "failing_test": "tests::test_sub",
+  "stack_trace_lines": [
+    "thread 'tests::test_sub' panicked at src/lib.rs:15:9:",
+    "assertion `left == right` failed",
+    "left: 1",
+    "right: 2"
+  ],
+  "error_signature": "panic | tests::test_sub | assertion `left == right` failed; left: 1; right: 2"
+}

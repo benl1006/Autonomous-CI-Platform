@@ -1,0 +1,8 @@
+{
+  "name": "node_vitest_assertion_failure",
+  "source": "ci",
+  "language": "node",
+  "framework": "vitest",
+  "expected_confidence_band": "medium",
+  "notes": "Vitest 'FAIL file > describe > test' block with AssertionError and a ❯ source frame."
+}

@@ -1,0 +1,8 @@
+{
+  "name": "go_test_panic",
+  "source": "ci",
+  "language": "go",
+  "framework": "go test",
+  "expected_confidence_band": "high",
+  "notes": "go test -v panic in TestDivide ([recovered] re-panic with goroutine trace); test name comes from the preceding '--- FAIL'."
+}

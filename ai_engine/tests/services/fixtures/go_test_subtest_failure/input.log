@@ -1,0 +1,13 @@
+go test -v ./...
+=== RUN   TestSubtract
+--- PASS: TestSubtract (0.00s)
+=== RUN   TestAdd
+=== RUN   TestAdd/positive_numbers
+=== RUN   TestAdd/negative_numbers
+    calc_test.go:21: Add(-2, -3) = -6; want -5
+--- FAIL: TestAdd (0.00s)
+    --- PASS: TestAdd/positive_numbers (0.00s)
+    --- FAIL: TestAdd/negative_numbers (0.00s)
+FAIL
+FAIL	example.com/calc	0.003s
+FAIL

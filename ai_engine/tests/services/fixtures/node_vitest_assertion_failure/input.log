@@ -1,0 +1,35 @@
+> calc-app@1.0.0 test
+> vitest run
+
+ RUN  v1.6.0 /home/runner/work/calc-app/calc-app
+
+ ❯ src/sum.test.ts  (2 tests | 1 failed) 6ms
+   ✓ sum > adds positive numbers
+   × sum > adds negative numbers 4ms
+     → expected 3 to be -3 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/sum.test.ts > sum > adds negative numbers
+AssertionError: expected 3 to be -3 // Object.is equality
+
+- Expected
++ Received
+
+- -3
++ 3
+
+ ❯ src/sum.test.ts:8:27
+      6| 
+      7| test('adds negative numbers', () => {
+      8|   expect(sum(-1, -2)).toBe(-3)
+       |                       ^
+      9| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  10:12:31
+   Duration  412ms (transform 31ms, setup 0ms, collect 18ms, tests 6ms)
+

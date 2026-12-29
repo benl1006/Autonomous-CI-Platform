@@ -1,0 +1,8 @@
+{
+  "name": "java_gradle_caused_by",
+  "source": "ci",
+  "language": "java",
+  "framework": "gradle",
+  "expected_confidence_band": "high",
+  "notes": "Gradle full exception format with nested 'Caused by:' chain; the deepest cause is the root cause."
+}

@@ -1,8 +1,9 @@
 {
   "error_type": "TypeError",
-  "failing_test": "unknown",
+  "failing_test": "tests/sum.test.ts > sum should add two numbers",
   "stack_trace_lines": [
-    "TypeError: Cannot read properties of undefined (reading 'value')"
+    "TypeError: Cannot read properties of undefined (reading 'value')",
+    "at Object.<anonymous> (tests/sum.test.ts:8:14)"
   ],
-  "error_signature": "TypeError | unknown | Cannot read properties of undefined (reading 'value')"
+  "error_signature": "TypeError | tests/sum.test.ts > sum should add two numbers | Cannot read properties of undefined (reading 'value')"
 }

@@ -1,0 +1,12 @@
+{
+  "error_type": "E0425",
+  "failing_test": "unknown",
+  "stack_trace_lines": [
+    "error[E0425]: cannot find value `total` in this scope",
+    "--> src/lib.rs:7:5",
+    "|",
+    "7  |     total + 1",
+    "|     ^^^^^ not found in this scope"
+  ],
+  "error_signature": "E0425 | unknown | cannot find value `total` in this scope; not found in this scope"
+}

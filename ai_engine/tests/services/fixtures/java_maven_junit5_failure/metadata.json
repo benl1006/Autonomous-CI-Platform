@@ -1,0 +1,8 @@
+{
+  "name": "java_maven_junit5_failure",
+  "source": "ci",
+  "language": "java",
+  "framework": "maven",
+  "expected_confidence_band": "high",
+  "notes": "Maven Surefire 3.2 JUnit 5 AssertionFailedError with '<<< FAILURE!' test line."
+}

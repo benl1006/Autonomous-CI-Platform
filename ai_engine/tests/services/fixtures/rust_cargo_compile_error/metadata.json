@@ -1,0 +1,8 @@
+{
+  "name": "rust_cargo_compile_error",
+  "source": "ci",
+  "language": "rust",
+  "framework": "cargo test",
+  "expected_confidence_band": "high",
+  "notes": "rustc error[E0425] compile failure; code is the error_type and the label is appended to the message."
+}

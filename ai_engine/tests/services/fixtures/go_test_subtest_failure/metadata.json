@@ -1,0 +1,8 @@
+{
+  "name": "go_test_subtest_failure",
+  "source": "ci",
+  "language": "go",
+  "framework": "go test",
+  "expected_confidence_band": "high",
+  "notes": "Plain go test -v assertion failure in a table-driven subtest; the leaf subtest is the failing test and its message precedes the '--- FAIL' lines."
+}

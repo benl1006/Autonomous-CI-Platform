@@ -1,0 +1,8 @@
+{
+  "name": "node_jest_assertion_failure",
+  "source": "ci",
+  "language": "node",
+  "framework": "jest",
+  "expected_confidence_band": "medium",
+  "notes": "Jest matcher failure from GitHub Actions (timestamp-prefixed); Expected/Received folded into the message, node_modules frames kept."
+}
