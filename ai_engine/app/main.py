@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
+import logging
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
 from app.tasks.workers import analyze_log, celery_app
+
+logger = logging.getLogger(__name__)
 
 
 class AnalyzeRequest(BaseModel):
@@ -79,107 +83,152 @@ app = FastAPI(
 # Job endpoint — called by the Go orchestrator with a Job-Type header
 # ---------------------------------------------------------------------------
 
-VALID_JOB_TYPES = frozenset({"open", "close", "edit", "sync", "logs"})
+# Same set the orchestrator permits in config.AiEngineRequestJobTypes.
+VALID_JOB_TYPES = frozenset({"open", "close", "test_results", "edit", "sync", "init"})
 
 
 def _verify_hmac(body: bytes, signature: str) -> bool:
     """Check body against the HMAC-Signature-256 header the orchestrator sends."""
+    if not settings.ai_engine_secret:
+        # An empty key makes every signature forgeable, so refuse all requests.
+        logger.error("INTERNAL_SECRET is not set; rejecting orchestrator request")
+        return False
     if not signature:
         return False
     expected = hmac.new(settings.ai_engine_secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)
 
 
-class _PullRequestPayload(BaseModel):
+class _PullRequest(BaseModel):
+    """Mirrors Go's types.PullRequest, including its JSON keys.
+
+    Unknown keys are kept so the PR can be echoed back to the orchestrator
+    unchanged; it drops any response whose PR differs from the workflow's.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+    repo_name: str = Field("", alias="repoName")
+    owner: str = Field("", alias="repoFullName")  # Go stores the owner login under this key
     number: int = 0
     action: str = ""
     branch: str = ""
     title: str = ""
     body: str = ""
-    headsha: str = ""
-    basesha: str = ""
+    head_sha: str = Field("", alias="headsha")
+    base_sha: str = Field("", alias="basesha")
     merged: bool = False
-    url: str = ""
+    comments_url: str = Field("", alias="url")
+
+
+class _FileDiff(BaseModel):
+    """Mirrors Go's types.FileDiff; contents is base64 (Go's []byte)."""
+
+    path: str
+    contents: str | None = None
+
+
+class _TestResults(BaseModel):
+    """Mirrors Go's types.TestResults."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    stdout: str = ""
+    stderr: str = ""
+    start_time: str = Field("", alias="startTime")
+    end_time: str = Field("", alias="endTime")
+    errors: str = ""
+    status: str = ""
+    oom_killed: bool = Field(False, alias="oomKilled")
+    exit_code: int = Field(0, alias="exitCode")
 
 
 class JobRequest(BaseModel):
-    """Mirrors the Go AIEngineRequest struct (no json tags → capitalised keys)."""
+    """Mirrors Go's types.AIEngineRequest, including its JSON keys.
 
-    Wfid: int
-    RepoUrl: str = ""
-    PullRequest: _PullRequestPayload = Field(default_factory=_PullRequestPayload)
-    Stdout: str = ""
-    Stderr: str = ""
-    StartTime: str = ""
-    EndTime: str = ""
-    Errors: str = ""
-    Status: str = ""
-    OOMKilled: bool = False
-    ExitCode: int = 0
+    Go marshals nil slices as null, so changedFiles may be null.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    wfid: int
+    pull_request: _PullRequest = Field(default_factory=_PullRequest, alias="pullRequest")
+    changed_files: list[_FileDiff] | None = Field(None, alias="changedFiles")
+    test_results: _TestResults = Field(default_factory=_TestResults, alias="testResults")
+    error: str = ""  # workflow failed before the test container ran
 
 
-async def _process_job(job_type: str, payload: JobRequest) -> None:
-    """Background task: analyse logs and POST the result back to the orchestrator."""
+def _repository_url(pr: _PullRequest) -> str:
+    """Repository to clone: the configured URL the orchestrator also uses, else derived from the PR."""
+    if settings.github_repository_url:
+        return settings.github_repository_url
+    if pr.owner and pr.repo_name:
+        return f"https://github.com/{pr.owner}/{pr.repo_name}.git"
+    return ""
+
+
+async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> None:
+    """Generate a test for the PR and send it to the orchestrator to run."""
     from app.services import orchestrator_client
     from app.services.repo_test_gen import generate_initial_test
 
-    pr = payload.PullRequest
-    pr_dict = {
-        "number": pr.number,
-        "action": pr.action,
-        "branch": pr.branch,
-        "title": pr.title,
-        "body": pr.body,
-        "headsha": pr.headsha,
-        "basesha": pr.basesha,
-        "merged": pr.merged,
-        "url": pr.url,
-    }
+    pr = payload.pull_request
+    pr_dict = pr.model_dump(by_alias=True)
+    # Cloning and the Gemini call are blocking; keep them off the event loop.
+    package = await asyncio.to_thread(
+        generate_initial_test,
+        _repository_url(pr),
+        pr.head_sha,
+        pr_dict,
+        failure_log=failure_log,
+    )
+    await orchestrator_client.send_response(
+        payload.wfid,
+        pr_dict,
+        done=False,
+        tests=[(package["test_name"], package["test_code"].encode())],
+        test_cmd=package["test_cmd"],
+    )
+
+
+async def _process_job(job_type: str, payload: JobRequest) -> None:
+    """Background task: handle one orchestrator job and call back with the result."""
+    from app.services import orchestrator_client
+
+    pr = payload.pull_request
+    pr_dict = pr.model_dump(by_alias=True)
 
     if job_type == "open":
-        package = generate_initial_test(payload.RepoUrl, pr.headsha, pr_dict)
-        await orchestrator_client.send_response(
-            payload.Wfid,
-            pr_dict,
-            done=False,
-            test_name=package["test_name"],
-            tests=package["test_code"].encode(),
-            test_cmd=package["test_cmd"],
-        )
+        await _send_generated_test(payload)
         return
 
-    if job_type in {"edit", "sync"}:
+    if job_type in {"edit", "sync", "init"}:
         return
 
     if job_type == "close":
         await orchestrator_client.send_response(
-            payload.Wfid,
+            payload.wfid,
             pr_dict,
             done=True,
-            summary=f"Workflow {payload.Wfid} closed for PR #{pr.number}.",
+            summary=f"Workflow {payload.wfid} closed for PR #{pr.number}.",
         )
         return
 
-    # job_type == "logs"
-    if payload.ExitCode == 0:
+    # job_type == "test_results"
+    results = payload.test_results
+    if not payload.error and results.exit_code == 0:
         await orchestrator_client.send_response(
-            payload.Wfid,
+            payload.wfid,
             pr_dict,
             done=True,
             summary=f"All tests passed on PR #{pr.number} (exit 0).",
         )
         return
 
-    combined_log = "\n".join(filter(None, [payload.Stdout, payload.Stderr, payload.Errors]))
-    package = generate_initial_test(payload.RepoUrl, pr.headsha, pr_dict, failure_log=combined_log)
-    await orchestrator_client.send_response(
-        payload.Wfid,
-        pr_dict,
-        done=False,
-        test_name=package["test_name"],
-        tests=package["test_code"].encode(),
-        test_cmd=package["test_cmd"],
+    failure_log = payload.error or "\n".join(
+        filter(None, [results.stdout, results.stderr, results.errors])
     )
+    await _send_generated_test(payload, failure_log)
 
 
 @app.post("/")

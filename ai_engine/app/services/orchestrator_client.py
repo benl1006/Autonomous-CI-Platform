@@ -1,9 +1,10 @@
 """HTTP client for posting AIEngineResponse callbacks back to the orchestrator.
 
-Go's json.Marshal serialises []byte as base64 and expects the same on unmarshal,
-so Tests must be sent as a base64-encoded string.  All top-level keys must be
-capitalised (no json struct tags on AIEngineResponse), while nested PullRequest
-fields use lowercase (they do have json tags).
+The body mirrors the Go ``types.AIEngineResponse`` struct exactly: lower-camel
+keys, ``tests`` as a list of ``{"path", "contents"}`` objects (Go's
+``[]FileDiff``), and file contents base64-encoded because Go decodes ``[]byte``
+from base64.  ``pullRequest`` must be the PR exactly as the orchestrator sent
+it: Go drops any response whose PR differs by value from the workflow's PR.
 """
 
 from __future__ import annotations
@@ -32,20 +33,24 @@ async def send_response(
     pull_request: dict,
     done: bool,
     *,
-    test_name: str = "",
-    tests: bytes = b"",
+    tests: list[tuple[str, bytes]] | None = None,
     test_cmd: list[str] | None = None,
     summary: str = "",
 ) -> None:
-    """POST an AIEngineResponse to the orchestrator /aiengine endpoint."""
+    """POST an AIEngineResponse to the orchestrator /aiengine endpoint.
+
+    ``tests`` is a list of ``(relative_path, contents)`` pairs.
+    """
     payload = {
-        "Wfid": wfid,
-        "PullRequest": pull_request,
-        "Done": done,
-        "TestName": test_name,
-        "Tests": base64.b64encode(tests).decode() if tests else "",
-        "TestCmd": test_cmd or [],
-        "Summary": summary,
+        "wfid": wfid,
+        "pullRequest": pull_request,
+        "testCmd": test_cmd or [],
+        "tests": [
+            {"path": path, "contents": base64.b64encode(contents).decode()}
+            for path, contents in (tests or [])
+        ],
+        "done": done,
+        "summary": summary,
     }
     body = json.dumps(payload).encode()
 

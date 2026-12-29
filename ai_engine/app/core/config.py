@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,7 +25,11 @@ class Settings(BaseSettings):
     # Gemini API key for Google Gemini — used by the patch generator (Phase 4).
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.1-flash-lite-preview"
-    github_pat: str = ""
+    # GitHub credentials/repository, named after the orchestrator's variables
+    # (GITHUB_TOKEN, GITHUB_REPOSITORY_URL) so both services share one .env.
+    # GITHUB_PAT is still accepted as the older name for the token.
+    github_pat: str = Field("", validation_alias=AliasChoices("GITHUB_TOKEN", "GITHUB_PAT"))
+    github_repository_url: str = Field("", validation_alias="GITHUB_REPOSITORY_URL")
 
     # sentence-transformers model used to create vector embeddings.
     # all-MiniLM-L6-v2 produces 384-dimensional vectors.

@@ -40,18 +40,24 @@ are Go `time.Time` values serialized as RFC3339 timestamps.
 **Response:** The Python handler returns `200 OK` with
 `{"status":"accepted"}` after validating the HMAC and JSON. Invalid job
 types return `400`, invalid signatures return `401`, and invalid JSON returns
-`422`. The Go caller treats any non-`200` response as failed and surfaces it
+`422`. If `INTERNAL_SECRET` is unset on the Python side every request is
+rejected with `401`. The Go caller treats any non-`200` response as failed and surfaces it
 via `ErrorObject`.
 
 **Job-Type semantics:**
 | Job-Type | Meaning | AI Engine behavior |
 |---|---|---|
-| `open` | PR opened/reopened | Python generates an initial test and sends a callback with `Done=false` |
+| `open` | PR opened/reopened | Python generates an initial test and sends a callback with `done=false` |
 | `edit` / `sync` | PR metadata / branch head changed | ack only |
-| `logs` | test run finished | Python accepts this, but Go's configured request-type list does not currently permit it; when handled, `ExitCode==0` sends `Done=true`, otherwise it generates a test and sends `Done=false` |
-| `close` | workflow closed | sends a callback with `Done=true` |
-| `test_results` / `init` | permitted by Go configuration | not accepted by the Python handler (`400`) |
-| `seed` | not currently supported | neither side currently lists this as an accepted job type |
+| `test_results` | test run finished (or the workflow failed before running: `error` set) | no `error` and `exitCode==0` sends `done=true`; otherwise Python generates another test from the logs/error and sends `done=false` |
+| `close` | workflow closed | sends a callback with `done=true` |
+| `init` | permitted by Go configuration | accepted, ack only (Go never sends it yet) |
+| `seed` | not currently supported | neither side lists this as an accepted job type |
+
+Python clones the PR commit itself to build repository context. The URL is
+`GITHUB_REPOSITORY_URL` (the same variable the orchestrator reads) or, if
+unset, `https://github.com/<repoFullName>/<repoName>.git`. `changedFiles` is
+currently ignored by Python.
 
 ---
 
@@ -63,17 +69,15 @@ via `ErrorObject`.
 the same `INTERNAL_SECRET` (called `ai_engine_secret` on the Python side —
 confirm these resolve to the same value).
 
-**Body intended by the Go type:** `AIEngineResponse` with lower-camel JSON
-tags on all fields. The current Python callback client instead sends
-capitalized top-level keys, so this is an implementation inconsistency; see
-the note below.
+**Body:** `AIEngineResponse`, with lower-camel JSON keys exactly as Go
+defines them.
 
 | Field | Type | Notes |
 |---|---|---|
 | `wfid` | int | correlates back to the originating workflow |
-| `pullRequest` | PullRequest | |
+| `pullRequest` | PullRequest | must be the PR exactly as received in the request: Go drops responses whose PR differs by value (`workflow.go`, `run_tests`) |
 | `testCmd` | `[]string` | command used to run generated tests |
-| `tests` | `[]FileDiff` | ignored if `done`; not a base64-encoded `[]byte` |
+| `tests` | `[]FileDiff` | `{"path", "contents"}` objects, `contents` base64 (Go's `[]byte`); empty when `done` |
 | `done` | bool | if true, no more test-authoring rounds |
 | `summary` | string | required when `done` |
 
@@ -104,21 +108,19 @@ caller does not retry failed callbacks.
 
 ## 4. Known implementation inconsistencies
 
-This document records the current implementations; it does not resolve their
-wire-format differences:
+The Python service follows Go's wire format (types, keys, job types). Remaining
+gaps are on the orchestrator side:
 
-- Go sends `AIEngineRequest` with lower-camel keys (`wfid`, `pullRequest`,
-	`changedFiles`, `testResults`, `error`), while the Python `JobRequest`
-	expects capitalized keys and a flattened set of test-result fields, plus
-	`RepoUrl`. As written, the two request models do not match.
-- Go expects `AIEngineResponse` fields `wfid`, `pullRequest`, `testCmd`,
-	`tests`, `done`, and `summary`, where `tests` is `[]FileDiff`. Python sends
-	capitalized keys and encodes `Tests` as a base64 string, and also sends
-	`TestName`, which Go does not define. The callback models therefore do not
-	match.
-- The contract's shared-secret statement assumes `INTERNAL_SECRET` is the
-	same value on both sides. Python explicitly maps `INTERNAL_SECRET` to
-	`ai_engine_secret`; deployment must still provide the same value to both
-	services.
+- The shared secret is `INTERNAL_SECRET` on both sides; Python maps it to
+  `ai_engine_secret`. Deployment must provide the same value to both services.
+- Python reads the GitHub token from `GITHUB_TOKEN` (also accepts the older
+  `GITHUB_PAT`) and the repository from `GITHUB_REPOSITORY_URL`, matching the
+  orchestrator's variable names.
+- `InsertTests` does not create missing parent directories, so a generated test
+  under `tests/generated/` fails with `ErrNotExist` in repositories without that
+  directory.
+- The Python service has no way to report a failure (for example Gemini errors)
+  to Go: `AIEngineResponse` has no error field, so such a workflow waits until
+  it is cancelled.
 
 ---

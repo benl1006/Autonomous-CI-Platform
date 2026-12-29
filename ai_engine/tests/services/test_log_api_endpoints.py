@@ -101,39 +101,182 @@ def test_result_endpoint_redacts_sensitive_tokens():
     assert "<uuid>" in signature
 
 
-@pytest.mark.parametrize("job_type", ["open", "edit", "sync"])
-def test_lifecycle_jobs_are_accepted_and_queued(job_type, monkeypatch):
-    body = json.dumps({"Wfid": 1}).encode()
-    monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
-    sent_responses = []
+# Bodies exactly as the Go orchestrator serialises types.AIEngineRequest
+# (note the lower-camel keys and `null` for nil slices).
+GO_PULL_REQUEST = {
+    "repoName": "repo",
+    "repoFullName": "owner",
+    "number": 7,
+    "action": "opened",
+    "branch": "feat",
+    "title": "t",
+    "body": "b",
+    "headsha": "abc1234",
+    "basesha": "def5678",
+    "merged": False,
+    "url": "http://x/comments",
+}
+GO_TEST_RESULTS = {
+    "stdout": "",
+    "stderr": "",
+    "startTime": "0001-01-01T00:00:00Z",
+    "endTime": "0001-01-01T00:00:00Z",
+    "errors": "",
+    "status": "",
+    "oomKilled": False,
+    "exitCode": 0,
+}
 
-    async def fake_send_response(*args, **kwargs):
-        sent_responses.append((args, kwargs))
 
-    monkeypatch.setattr(
-        "app.services.orchestrator_client.send_response",
-        fake_send_response,
-    )
-    monkeypatch.setattr(
-        "app.services.repo_test_gen.generate_initial_test",
-        lambda repo_context, pull_request, failure_log="": {
-            "test_name": "tests/generated/test_pr.py",
-            "test_cmd": ["pytest", "tests/generated/test_pr.py"],
-            "test_code": "def test_pr():\n    assert True\n",
-        },
-    )
-    signature = hmac.new(settings.ai_engine_secret.encode(), body, hashlib.sha256).hexdigest()
+def go_request(**overrides):
+    request = {
+        "wfid": 7,
+        "pullRequest": GO_PULL_REQUEST,
+        "changedFiles": None,
+        "testResults": GO_TEST_RESULTS,
+        "error": "",
+    }
+    request.update(overrides)
+    return request
 
-    response = client.post(
+
+def post_job(job_type, request, secret="test-secret"):
+    body = json.dumps(request).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return client.post(
         "/",
         content=body,
         headers={"Job-Type": job_type, "HMAC-Signature-256": signature},
     )
 
+
+@pytest.fixture
+def orchestrator_calls(monkeypatch):
+    """Fake the Gemini test generator and the callback to Go, recording both."""
+    monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
+    monkeypatch.setattr(settings, "github_repository_url", "")
+    calls = {"generated": [], "responses": []}
+
+    def fake_generate_initial_test(repo_url, head_sha, pull_request, failure_log=""):
+        calls["generated"].append(
+            {"repo_url": repo_url, "head_sha": head_sha, "failure_log": failure_log}
+        )
+        return {
+            "test_name": "tests/generated/test_pr.py",
+            "test_cmd": ["pytest", "tests/generated/test_pr.py"],
+            "test_code": "def test_pr():\n    assert True\n",
+        }
+
+    async def fake_send_response(wfid, pull_request, done, **kwargs):
+        calls["responses"].append({"wfid": wfid, "pull_request": pull_request, "done": done, **kwargs})
+
+    monkeypatch.setattr("app.services.repo_test_gen.generate_initial_test", fake_generate_initial_test)
+    monkeypatch.setattr("app.services.orchestrator_client.send_response", fake_send_response)
+    return calls
+
+
+@pytest.mark.parametrize("job_type", ["open", "close", "test_results", "edit", "sync", "init"])
+def test_go_request_is_accepted_for_every_go_job_type(job_type, orchestrator_calls):
+    response = post_job(job_type, go_request())
+
     assert response.status_code == 200
     assert response.json() == {"status": "accepted"}
-    if job_type == "open":
-        assert sent_responses[0][1]["done"] is False
-        assert sent_responses[0][1]["test_name"] == "tests/generated/test_pr.py"
-        assert sent_responses[0][1]["test_cmd"] == ["pytest", "tests/generated/test_pr.py"]
-        assert sent_responses[0][1]["tests"]
+
+
+def test_unknown_job_type_is_rejected(orchestrator_calls):
+    assert post_job("seed", go_request()).status_code == 400
+
+
+def test_open_generates_test_and_echoes_go_pull_request_unchanged(orchestrator_calls):
+    post_job("open", go_request())
+
+    # Go drops callbacks whose PR differs by value, so every field must survive.
+    (response,) = orchestrator_calls["responses"]
+    assert response["pull_request"] == GO_PULL_REQUEST
+    assert response["wfid"] == 7
+    assert response["done"] is False
+    assert response["test_cmd"] == ["pytest", "tests/generated/test_pr.py"]
+    assert response["tests"] == [("tests/generated/test_pr.py", b"def test_pr():\n    assert True\n")]
+    assert orchestrator_calls["generated"][0]["repo_url"] == "https://github.com/owner/repo.git"
+    assert orchestrator_calls["generated"][0]["head_sha"] == "abc1234"
+
+
+def test_configured_repository_url_wins_over_derived_one(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "github_repository_url", "https://git.example.com/o/r.git")
+
+    post_job("open", go_request())
+
+    assert orchestrator_calls["generated"][0]["repo_url"] == "https://git.example.com/o/r.git"
+
+
+def test_passing_test_results_finish_the_workflow(orchestrator_calls):
+    post_job("test_results", go_request())
+
+    (response,) = orchestrator_calls["responses"]
+    assert response["done"] is True
+    assert response["summary"]
+    assert orchestrator_calls["generated"] == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_in_log"),
+    [
+        ({"testResults": {**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"}}, "AssertionError: boom"),
+        ({"error": "Failed to create test file: no such file or directory"}, "no such file or directory"),
+    ],
+    ids=["failing-tests", "workflow-error"],
+)
+def test_failed_test_results_trigger_another_generation_round(overrides, expected_in_log, orchestrator_calls):
+    post_job("test_results", go_request(**overrides))
+
+    assert expected_in_log in orchestrator_calls["generated"][0]["failure_log"]
+    (response,) = orchestrator_calls["responses"]
+    assert response["done"] is False
+    assert response["pull_request"] == GO_PULL_REQUEST
+
+
+def test_callback_body_matches_go_ai_engine_response(monkeypatch):
+    import asyncio
+    import base64
+
+    import httpx
+
+    from app.services import orchestrator_client
+
+    monkeypatch.setattr(settings, "ai_engine_secret", "test-secret")
+    sent = {}
+
+    async def fake_post(self, url, *, content, headers):
+        sent.update(url=url, content=content, headers=headers)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    asyncio.run(
+        orchestrator_client.send_response(
+            7,
+            GO_PULL_REQUEST,
+            done=False,
+            tests=[("tests/generated/test_pr.py", b"def test_pr(): pass")],
+            test_cmd=["pytest", "tests/generated/test_pr.py"],
+        )
+    )
+
+    body = json.loads(sent["content"])
+    assert set(body) == {"wfid", "pullRequest", "testCmd", "tests", "done", "summary"}
+    assert body["tests"] == [
+        {
+            "path": "tests/generated/test_pr.py",
+            "contents": base64.b64encode(b"def test_pr(): pass").decode(),
+        }
+    ]
+    assert sent["url"].endswith("/aiengine")
+    expected_signature = hmac.new(b"test-secret", sent["content"], hashlib.sha256).hexdigest()
+    assert sent["headers"]["HMAC-Signature-256"] == expected_signature
+
+
+def test_requests_are_rejected_when_secret_is_unset(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "ai_engine_secret", "")
+
+    # An empty key lets anyone compute a valid signature, so this must still fail.
+    assert post_job("edit", go_request(), secret="").status_code == 401
