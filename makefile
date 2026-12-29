@@ -13,7 +13,7 @@ BINARY_NAME  = orchestrator-bin
 
 .PHONY: help dev dev-up dev-down dev-restart dev-logs migrate-reset \
         orch-run orch-build orch-build-linux orch-build-windows orch-clean \
-        run-windows test test-orch test-ai fmt \
+        run-windows test test-orch test-ai smoke-ai fmt \
         prod-up prod-down prod-logs
 
 help:
@@ -39,6 +39,7 @@ help:
 	@echo "Combined:"
 	@echo "  make dev             # start infra, then reminds you to run orch-run"
 	@echo "  make test            # go test ./... + pytest inside ai-service container"
+	@echo "  make smoke-ai REPO_URL=<git url>  # live check: acts as the orchestrator against a running ai-service"
 	@echo "  make fmt             # gofmt the orchestrator"
 
 # ---------------------------------------------------------------
@@ -115,5 +116,10 @@ test-orch:
 
 test-ai:
 	$(COMPOSE) run --rm ai-service pytest
+
+# Live check of the running ai-service: acts as the orchestrator and needs a real
+# GEMINI_API_KEY. Usage: make smoke-ai REPO_URL=https://github.com/<owner>/<repo>.git
+smoke-ai:
+	python ai_engine/tools/smoke_check.py --repo-url "$(REPO_URL)" --failing-round
 
 test: test-orch test-ai
