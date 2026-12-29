@@ -1,0 +1,2 @@
+Add retry logic to fetch client
+This adds exponential backoff to the fetch client.

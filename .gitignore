@@ -24,3 +24,5 @@ Thumbs.db
 
 # Logs, if you ever redirect slog output to a file
 *.log
+# ...but parser fixtures are named input.log; they are test data and must be tracked.
+!ai_engine/tests/**/input.log
