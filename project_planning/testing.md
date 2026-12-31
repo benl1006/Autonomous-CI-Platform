@@ -35,8 +35,9 @@ Important distinction:
 Current status (updated 2026-12):
 1. The RAG pipeline is implemented and wired into the orchestrator loop (`rag_context.py`): similar past failures go into the
    test-generation prompt, failures are recorded, and files the orchestrator sends are indexed. Without Postgres it degrades to no history.
-2. Patch generation is implemented (`patch_gen.py`) and used on the last allowed test round: the failure report and a suggested
-   diff are sent as the final PR comment, never applied.
+2. Patch generation is implemented (`patch_gen.py`) and used when a generated test fails an assertion (the code is the likely culprit,
+   see `failure_classifier.py`) or on the last allowed test round: the failure report and a suggested diff are sent as the final PR
+   comment, never applied.
 3. Orchestrator jobs are handled as FastAPI background tasks, not Celery chains; Celery serves `/analyze`.
 
 ### 2.4 Orchestrator Integration Point

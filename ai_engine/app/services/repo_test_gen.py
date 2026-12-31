@@ -193,6 +193,9 @@ Rules:
 - Test behavior changed or introduced by the pull request, not the AI platform.
 - Do not modify application files or require network access.
 - Keep the test deterministic and self-contained.
+- If a previous test failed, fix the test only when it could not run (wrong import, path,
+  command or syntax). Never weaken or remove an assertion to make it pass: a failing
+  assertion means the code is wrong, not the test.
 - Use pytest when the repository is Python; otherwise use the repository's existing test runner.
 - test_name must be a new file with a source file extension, inside a directory from the
   list below (or the repository root). Directories cannot be created, so prefer

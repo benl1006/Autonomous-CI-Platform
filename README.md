@@ -35,9 +35,11 @@ create-comment API, so it must be the JSON object `{"body": "<markdown>"}`.
 ## AI Engine
 
 Each pull request runs a loop: `open` generates a regression test, the orchestrator runs it and sends
-`test_results`, and failures produce the next test (using similar past failures from the vector store as
-context). On the last allowed round (`MAX_TEST_PATCHING_ATTEMPTS`, the same value as the orchestrator's)
-the AI engine sends a failure report with a suggested patch (never applied) instead of another test.
+`test_results`, and a test that could not run produces the next test (using similar past failures from the
+vector store as context). A test that ran and failed an assertion points at the code under test, so the AI
+engine stops there instead of regenerating it (`failure_classifier.py`). Either way, on that failure, or on
+the last allowed round (`MAX_TEST_PATCHING_ATTEMPTS`, the same value as the orchestrator's), it sends a
+failure report with a suggested patch (never applied) instead of another test.
 
 Configuration uses the orchestrator's variable names where they overlap. See `ai_engine/.env.example`:
 `INTERNAL_SECRET`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY_URL`, `MAX_TEST_PATCHING_ATTEMPTS`, plus

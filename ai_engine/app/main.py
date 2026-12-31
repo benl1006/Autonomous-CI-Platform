@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import settings
+from app.services.failure_classifier import is_assertion_failure
 from app.tasks.workers import analyze_log, celery_app
 
 logger = logging.getLogger(__name__)
@@ -230,8 +231,14 @@ async def _send_generated_test(payload: JobRequest, failure_log: str = "") -> No
     )
 
 
-async def _send_final_summary(payload: JobRequest, failure_log: str, rounds: int) -> None:
-    """Last allowed round: report the failure with a suggested patch instead of another test."""
+async def _send_final_summary(
+    payload: JobRequest, failure_log: str, rounds: int, assertion_failed: bool = False
+) -> None:
+    """Stop generating tests: report the failure with a suggested patch.
+
+    Used when a test failed an assertion (the code is the likely culprit) or when the
+    last allowed round failed.
+    """
     from app.services import orchestrator_client, patch_gen, rag_context, summary
     from app.services.repo_test_gen import load_repository_context
 
@@ -249,7 +256,7 @@ async def _send_final_summary(payload: JobRequest, failure_log: str, rounds: int
         payload.wfid,
         pr.model_dump(by_alias=True),
         done=True,
-        summary=summary.tests_still_failing(pr.number, rounds, failure_log, patch),
+        summary=summary.tests_still_failing(pr.number, rounds, failure_log, patch, assertion_failed),
     )
 
 
@@ -296,9 +303,12 @@ async def _handle_job(job_type: str, payload: JobRequest) -> None:
     )
     rounds = _failed_rounds.get(wfid, 0) + 1
     _failed_rounds[wfid] = rounds
-    if rounds >= settings.max_test_patching_attempts:
+    # A test that ran and failed an assertion points at the code under test, so
+    # regenerating it would only risk hiding the bug: report it right away.
+    assertion_failed = not payload.error and not results.oom_killed and is_assertion_failure(failure_log)
+    if assertion_failed or rounds >= settings.max_test_patching_attempts:
         _failed_rounds.pop(wfid, None)
-        await _send_final_summary(payload, failure_log, rounds)
+        await _send_final_summary(payload, failure_log, rounds, assertion_failed)
     else:
         await _send_generated_test(payload, failure_log)
     # Recorded last so this failure cannot show up as its own "similar incident".

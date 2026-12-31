@@ -59,6 +59,7 @@ Both services ship from one repository, share one version/release cadence, and a
 | `app/services/log_analyzer.py` | Parses raw CI log text (Python, Node/Jest/Vitest, Go, Java, Rust) into structured records (error type, failing test, stack trace, error signature) |
 | `app/services/log_response.py` | Redacts and labels parsed logs for the user-facing `/analyze` result |
 | `app/services/repo_test_gen.py` | Clones the PR commit and asks Gemini for one regression test (path, run command, code), validating it is safe to insert and retrying once if not |
+| `app/services/failure_classifier.py` | Decides whether a failed run is an assertion failure in a test that ran (the code is the likely culprit: report it now) or a test that could not run / an ambiguous log (generate another test) |
 | `app/services/rag_pipeline.py` | Embeds an error signature, retrieves similar past incidents and assembles the LLM context window |
 | `app/services/rag_context.py` | Best-effort wrapper around the vector store (retrieve history, record failures, index files); database or model errors degrade to "no history" instead of stalling a workflow |
 | `app/services/patch_gen.py` | Asks Gemini for a unified diff fixing the failure; validated, surfaced as a suggestion in the final-round PR comment, never applied |
@@ -101,7 +102,11 @@ Go POST ──► Python /  (Job-Type: test_results)
         │
         ├─ exit 0 ─► done=true, "tests passed" ─► Go comments on the PR and pushes the generated tests
         │
-        ├─ failure ─► Gemini writes the next test (history from pgvector) ─► back to the Go /aiengine step
+        ├─ failure ─► classified (failure_classifier.py)
+        │     ├─ a test ran and failed an assertion ─► done=true with a failure report and a suggested
+        │     │  patch (never applied) straight away: the code is the likely culprit ─► Go posts it as the PR comment
+        │     └─ test could not run / ambiguous ─► Gemini writes the next test (history from pgvector)
+        │        ─► back to the Go /aiengine step
         │
         └─ last allowed round (MAX_TEST_PATCHING_ATTEMPTS) ─► done=true with a failure report and a
            suggested patch (never applied) ─► Go posts it as the PR comment

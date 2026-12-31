@@ -61,7 +61,7 @@ The pipeline above is called from the orchestrator job handler in `app/main.py` 
 | Function | When it runs | What it does |
 |---|---|---|
 | `retrieve_history(failure_log)` | Before generating the next test after a failed run | Similar past failures, formatted for the Gemini prompt (15 s timeout; `""` if unavailable) |
-| `build_context(failure_log)` | On the last allowed round, before patch generation | Full context window; falls back to one without history |
+| `build_context(failure_log)` | When the final report is built (an assertion failure, or the last allowed round), before patch generation | Full context window; falls back to one without history |
 | `record_failure(failure_log)` | After the callback for a failed run is sent | Stores the error signature as an `error_log` row (skipped for `UnknownError`, de-duplicated) |
 | `index_files(files)` | After `open` / on `init` | Embeds the first 2000 characters of up to 200 source files the orchestrator sent as `source_file` rows, skipping `.git/`, binaries and duplicates |
 

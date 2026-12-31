@@ -126,6 +126,13 @@ GO_TEST_RESULTS = {
     "oomKilled": False,
     "exitCode": 0,
 }
+# A test that could not run (says nothing about the code) vs one that ran and failed an assertion.
+BROKEN_TEST_LOG = "ModuleNotFoundError: No module named 'app.missing'"
+ASSERTION_LOG = "AssertionError: boom"
+
+
+def failed_run(stderr):
+    return {"testResults": {**GO_TEST_RESULTS, "exitCode": 1, "stderr": stderr}}
 
 
 def go_request(**overrides):
@@ -246,10 +253,10 @@ def test_passing_test_results_finish_the_workflow(orchestrator_calls):
 @pytest.mark.parametrize(
     ("overrides", "expected_in_log"),
     [
-        ({"testResults": {**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"}}, "AssertionError: boom"),
+        (failed_run(BROKEN_TEST_LOG), BROKEN_TEST_LOG),
         ({"error": "Failed to create test file: no such file or directory"}, "no such file or directory"),
     ],
-    ids=["failing-tests", "workflow-error"],
+    ids=["test-could-not-run", "workflow-error"],
 )
 def test_failed_test_results_trigger_another_generation_round(overrides, expected_in_log, orchestrator_calls):
     post_job("test_results", go_request(**overrides))
@@ -325,17 +332,47 @@ def test_changed_files_inside_dot_git_are_ignored(orchestrator_calls):
 
 
 def test_failed_round_uses_history_and_records_the_failure(orchestrator_calls):
-    failing = {"testResults": {**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"}}
-
-    post_job("test_results", go_request(**failing))
+    post_job("test_results", go_request(**failed_run(BROKEN_TEST_LOG)))
 
     assert "AssertionError | old | boom" in orchestrator_calls["generated"][0]["history"]
-    assert orchestrator_calls["recorded"] == ["AssertionError: boom"]
+    assert orchestrator_calls["recorded"] == [BROKEN_TEST_LOG]
+
+
+def test_assertion_failure_is_reported_immediately_instead_of_regenerating_the_test(orchestrator_calls):
+    post_job("test_results", go_request(**failed_run(ASSERTION_LOG)))
+
+    # The test ran and failed an assertion: the code is the likely culprit, so a new test
+    # could only hide the bug. Go gets the report on the first round.
+    (response,) = orchestrator_calls["responses"]
+    assert response["done"] is True and "tests" not in response
+    body = json.loads(response["summary"])["body"]
+    assert "failed an assertion (round 1)" in body
+    assert "still failing after" not in body
+    assert "+good" in body
+    assert orchestrator_calls["generated"] == []
+    assert orchestrator_calls["recorded"] == [ASSERTION_LOG]
+
+
+def test_assertion_failure_resets_the_round_counter(orchestrator_calls, monkeypatch):
+    monkeypatch.setattr(settings, "max_test_patching_attempts", 2)
+
+    post_job("test_results", go_request(**failed_run(BROKEN_TEST_LOG)))  # round 1
+    post_job("test_results", go_request(**failed_run(ASSERTION_LOG)))  # round 2: report
+    post_job("test_results", go_request(**failed_run(BROKEN_TEST_LOG)))  # new run: round 1 again
+
+    assert [r["done"] for r in orchestrator_calls["responses"]] == [False, True, False]
+
+
+def test_workflow_error_is_never_treated_as_an_assertion_failure(orchestrator_calls):
+    post_job("test_results", go_request(error=ASSERTION_LOG))
+
+    (response,) = orchestrator_calls["responses"]
+    assert response["done"] is False
 
 
 def test_last_allowed_round_sends_a_summary_with_a_suggested_patch(orchestrator_calls, monkeypatch):
     monkeypatch.setattr(settings, "max_test_patching_attempts", 2)
-    failing = go_request(testResults={**GO_TEST_RESULTS, "exitCode": 1, "stderr": "AssertionError: boom"})
+    failing = go_request(**failed_run(BROKEN_TEST_LOG))
 
     post_job("test_results", failing)  # round 1: another test
     post_job("test_results", failing)  # round 2 == limit: Go would reject a third test
